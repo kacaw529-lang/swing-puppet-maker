@@ -101,7 +101,7 @@ textarea{width:100%;height:150px;font:15px/1.5 inherit;padding:8px;border:1px so
 </dialog>
 <script>
 'use strict';
-const VERSION='v1.5.0';
+const VERSION='v1.5.1';
 const DEF={
  height:{v:80,n:'成品高度（mm）',min:40,max:400,step:1},
  tight:{v:2.9,n:'緊孔直徑：臉、頭後片（mm）',min:1,max:10,step:.05},
@@ -110,6 +110,7 @@ const DEF={
  minW:{v:3,n:'最細寬度，太細會加粗（mm，0＝不加粗）',min:0,max:12,step:.5},
  strap:{v:5,n:'肩帶、腳踝等連接處最少寬度（mm，0＝不處理）',min:0,max:15,step:.5},
  hollow:{v:15,n:'空隙多大才鏤空（平方 mm，0＝不鏤空）',min:0,max:500,step:1},
+ hollowBody:{v:0,n:'身體片也要鏤空嗎（0＝不要，1＝要）',min:0,max:1,step:1},
  short:{v:3,n:'省略多短的花紋（mm，0＝全部保留）',min:0,max:20,step:.5},
  hatch:{v:.4,n:'塗黑處的線距（mm，0＝只描邊）',min:0,max:2,step:.1},
  edge:{v:3,n:'竹籤孔離臉的邊緣至少幾 mm（太靠邊會自動移進來）',min:1,max:15,step:.5},
@@ -142,7 +143,7 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 
 【沒有脖子，最重要】
 頭要壓低，直接蓋住肩膀和胸口上緣，完全看不到脖子：
-- 組合後，肩膀的高度在臉的鼻子到嘴巴之間，手像從下巴兩側伸出來。
+- 組合後，肩膀的高度大約和鼻子一樣高，手像從下巴兩側伸出來。
 - 第 2、3 片的頂端都是寬而圓的弧形，不要畫任何細長、往上突出的脖子、把手或棍子。
 - 第 2、3 片藏在臉後面的部分，不可以比臉寬，也不可以高過頭頂。
 
@@ -150,7 +151,7 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 第 1、2、3 片各畫一個純紅色（#FF0000）實心小圓點，三個一樣大，沒有外框，代表竹籤穿過的同一個位置：
 - 第 2 片：畫在拱門頂端厚實處的正中央。
 - 第 3 片：畫在身體上緣往下一點的正中央。
-- 第 1 片：畫在臉的左右正中央，高度在鼻子到嘴巴之間。
+- 第 1 片：畫在鼻子上（鼻尖正中央），不可以碰到嘴巴或眼睛。
 - 三個紅點重疊時，頭要剛好蓋住肩膀，左右對齊。
 - 每個紅點四周都要留有寬度，不可以靠近邊緣。
 除了這三個紅點，其他地方都不要用紅色。
@@ -161,7 +162,12 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 - 頭髮只畫大塊的外形和少數幾條分線；外輪廓不要細碎鋸齒。
 - 眼睛可以塗成實心黑色，讓表情更明顯。
 
-【畫法】每片都是單一封閉外形，外輪廓用粗黑線，內部全部填淺灰色（不要留白色），花紋用粗細一致的細黑線。被遮住的部分請合理補畫完整。手腳、耳尖都要粗，不要細長突出的部分。不要影子、立體效果、文字或背景。`;
+【如果是自畫像或照文字描述設計的人物】
+- 畫成友善可愛的 Q 版卡通人物，不要寫實；保留髮型、眼鏡和衣服款式等特徵，讓人認得出來。
+- 衣服照原圖或描述畫，不要更換或減少，也不要醜化。
+- 不要畫出姓名、學號、校名、品牌標誌或任何文字。
+
+【畫法】每片都是單一封閉外形，外輪廓用粗黑線，內部全部填淺灰色。白色的衣服、襪子、鞋子、牙齒也要填淺灰色，不可以留白色，花紋用粗細一致的細黑線。被遮住的部分請合理補畫完整。手腳、耳尖都要粗，不要細長突出的部分。不要影子、立體效果、文字或背景。`;
 
 
 
@@ -250,7 +256,9 @@ function split(src,sw,sh){const{l,w,h,red}=toLum(src,sw,sh,1600,true),m=solid(l,
  return P.map(c=>{const pad=3,x0=c.x0-pad,y0=c.y0-pad,W=c.x1-c.x0+1+2*pad,H=c.y1-c.y0+1+2*pad,M=new Uint8Array(W*H),G=new Uint8Array(W*H).fill(255),R=new Uint8Array(W*H);
   for(let y=c.y0;y<=c.y1;y++)for(let x=c.x0;x<=c.x1;x++){const i=y*w+x;if(C.L[i]===c.id){const j=(y-y0)*W+x-x0;M[j]=1;G[j]=l[i];R[j]=red[i]}}
   const dot=findDot(R,G,M,W,H);const v=new Uint8Array(W*H);for(let i=0;i<v.length;i++)v[i]=M[i]&&G[i]>=S.white?1:0;return prep({m:M,l:G,w:W,h:H,dot,v})})}
-/* 手和身體裡夠大的封閉白色空隙，當成鏤空 */
+/* 只有手片預設鏤空；身體片的白色多半是白衣服、白襪子，要保留木板 */
+const hollowOn=i=>S.hollow>0&&(i===1||i===2&&S.hollowBody>=.5);
+/* 夠大的封閉白色空隙，當成鏤空 */
 function openVoids(p,k){if(!S.hollow||!p.v)return p;const C=comps(p.v,p.w,p.h),ok=new Set(C.list.filter(c=>c.a*k*k>=S.hollow).map(c=>c.id));if(!ok.size)return p;const m=p.m.slice();for(let i=0;i<m.length;i++)if(ok.has(C.L[i]))m[i]=0;return prep({m,l:p.l,w:p.w,h:p.h,dot:p.dot,v:p.v})}
 function prep(p){const{m,l,w,h}=p,D=dist(m,w,h);p.D=D;const N=30,t=new Float64Array(N),k=new Float64Array(N);
  for(let i=0;i<w*h;i++)if(m[i]&&D[i]<N){const q=D[i]|0;t[q]++;if(l[i]<S.dark)k[q]++}
@@ -325,7 +333,7 @@ function build(i,k){const p=T.p[i],r=S.tab/k,px=T.piv[0]-T.off[i][0],py=T.piv[1]
     for(let y=Math.max(1,c.y0-q);y<=Math.min(h-2,c.y1+q);y++)for(let x=Math.max(1,c.x0-q);x<=Math.min(w-2,c.x1+q);x++){const j=y*w+x;if(m[j]&&D[j]<=R&&D[j]*k>.6&&Math.hypot(D[j+1]-D[j-1],D[j+w]-D[j-w])<1.5)add.push([x,y])}}
    for(const[x,y]of add)disc(m,w,h,x,y,R)}}
  /* 補滿小洞、保留大的鏤空、只留最大一片 */
- const inv=new Uint8Array(w*h);for(let j=0;j<m.length;j++)inv[j]=m[j]?0:255;m=solid(inv,w,h,128);const vo=[];if(i&&S.hollow){const V=new Uint8Array(w*h);for(let j=0;j<V.length;j++)V[j]=m[j]&&inv[j]?1:0;const C=comps(V,w,h);for(const c of C.list)if(c.a*k*k>=S.hollow*.5){const W=c.x1-c.x0+3,H=c.y1-c.y0+3,t=new Uint8Array(W*H);for(let y=c.y0;y<=c.y1;y++)for(let x=c.x0;x<=c.x1;x++)if(C.L[y*w+x]===c.id){t[(y-c.y0+1)*W+x-c.x0+1]=1;m[y*w+x]=0}vo.push(dpClosed(smooth(trace(t,W,H),5,true),.05/k).map(a=>[a[0]+c.x0-1,a[1]+c.y0-1]))}}
+ const inv=new Uint8Array(w*h);for(let j=0;j<m.length;j++)inv[j]=m[j]?0:255;m=solid(inv,w,h,128);const vo=[];if(hollowOn(i)){const V=new Uint8Array(w*h);for(let j=0;j<V.length;j++)V[j]=m[j]&&inv[j]?1:0;const C=comps(V,w,h);for(const c of C.list)if(c.a*k*k>=S.hollow*.5){const W=c.x1-c.x0+3,H=c.y1-c.y0+3,t=new Uint8Array(W*H);for(let y=c.y0;y<=c.y1;y++)for(let x=c.x0;x<=c.x1;x++)if(C.L[y*w+x]===c.id){t[(y-c.y0+1)*W+x-c.x0+1]=1;m[y*w+x]=0}vo.push(dpClosed(smooth(trace(t,W,H),5,true),.05/k).map(a=>[a[0]+c.x0-1,a[1]+c.y0-1]))}}
  const C=comps(m,w,h),big=C.list.sort((a,b)=>b.a-a.a)[0];for(let j=0;j<m.length;j++)if(C.L[j]!==big.id)m[j]=0;
  let sx=0,sy=0,a=0;for(let j=0;j<m.length;j++)if(m[j]){a++;sx+=j%w;sy+=(j/w)|0}
  const mm=P=>P.map(([x,y])=>[(x-PX)*k,(y-PY)*k]),cut=mm(dpClosed(smooth(trace(m,w,h),5,true),.05/k));
@@ -440,8 +448,8 @@ function assign(){const g=r=>T.all[T.role.indexOf(r)];T.p=[g(0),g(1),g(2)];const
  const fy=T.piv[1]+f.w*.08,ay=fy-3,ax=T.piv[0]-topX(a);T.off=[[0,0],[ax,ay],[T.piv[0]-topX(b),ay+a.h*.01]];T.reg=null;T.reject=false;
  T.dots=!!(f.dot&&a.dot&&b.dot);if(T.dots)T.off=[[0,0],[T.piv[0]-a.dot[0],T.piv[1]-a.dot[1]],[T.piv[0]-b.dot[0],T.piv[1]-b.dot[1]]];
  if(T.orig){const r=register(T.p,T.off,T.orig);T.reject=!trust(r);if(!T.reject){T.reg=r;T.p=T.p.map((p,i)=>resizePart(p,r.ratio[i]));T.piv=findPivot(T.p[0]);T.off=r.off.map(o=>o.slice())}}
-{const k=scaleK();T.p=T.p.map((p,i)=>i?openVoids(p,k):p)}
- choosePivot();T.nudged=safePivot();
+{const k=scaleK();T.p=T.p.map((p,i)=>hollowOn(i)?openVoids(p,k):p)}
+ choosePivot();T.nudged=safePivot(true);
  T.auto={off:T.off.map(o=>o.slice()),piv:T.piv.slice(),nudged:T.nudged};th=[0,0,0,0];vel=[0,0,0,0];$('bOver').hidden=!T.reg;
  const bad=T.reject&&!T.dots;say(bad?'四片圖和原圖差很多，請按「調整位置」移一移。':'完成！推推看，再下載。',bad)}
 /* 臉上的紅點會讓手或身體歪太多時，改用脖子紅點（兩片的平均位置） */
@@ -457,9 +465,12 @@ function steady(){const f=T.p[0],k=T.k,o=T.piv.slice(),t0=maxTilt(),e0=T.show,C=
  for(const c of K){T.piv=c.p;rebuild();if((!T.show||e0)&&maxTilt()<t0-.5)return true}
  T.piv=o;rebuild();return false}
 /* 竹籤孔離臉的邊緣太近時，移到最近的安全位置（盡量上下移，保持左右置中）。有移動就回傳 true */
-function safePivot(){const f=T.p[0],k=scaleK(),need=(S.edge+.1+S.tight/2)/k,at=(x,y)=>x>=0&&y>=0&&x<f.w&&y<f.h?f.D[y*f.w+x]:0,[a,b]=T.piv;if(at(Math.floor(a),Math.floor(b))*k-S.tight/2>=S.edge)return false;
+function safePivot(auto){const f=T.p[0],k=scaleK(),need=(S.edge+.1+S.tight/2)/k,at=(x,y)=>x>=0&&y>=0&&x<f.w&&y<f.h?f.D[y*f.w+x]:0,[a,b]=T.piv;if(at(Math.floor(a),Math.floor(b))*k-S.tight/2>=S.edge)return false;
  let best=null,bs=1e18,mx=0,far=null;for(let y=0;y<f.h;y++)for(let x=0;x<f.w;x++){const d=f.D[y*f.w+x];if(d>mx){mx=d;far=[x+.5,y+.5]}if(d<need)continue;const v=((x+.5-a)*3)**2+(y+.5-b)**2;if(v<bs){bs=v;best=[x+.5,y+.5]}}
- if(best&&Math.abs(best[0]-a)<1)best[0]=a;T.piv=best||far;return true}
+ if(best&&Math.abs(best[0]-a)<1)best[0]=a;if(best&&auto)best=avoidFace(f,k,best,need);T.piv=best||far;return true}
+/* 孔會蓋到嘴巴等線條時，往上找線條最少的地方（通常是鼻子） */
+function avoidFace(f,k,p,need){const R=(S.tight/2+.9)/k,x0=Math.floor(p[0]),ink=y=>{let n=0;for(let j=Math.max(0,Math.floor(y-R));j<=Math.min(f.h-1,y+R);j++)for(let i=Math.max(0,Math.floor(x0-R));i<=Math.min(f.w-1,x0+R);i++)if(f.E[j*f.w+i]&&(i-x0)**2+(j-y)**2<=R*R)n++;return n*k*k},n0=ink(p[1]);if(n0<1)return p;
+ let best=p,bs=n0;for(let y=Math.floor(p[1]);y>p[1]-f.h*.4&&y>0;y--){if(f.D[y*f.w+x0]<need)continue;const v=ink(y)+(p[1]-y)*k*.12;if(v<bs){bs=v;best=[p[0],y+.5]}}return best}
 /* 把頭壓低：手和身體一起往上移同樣的距離，直到頭蓋住肩膀；頂端不可以高過頭 */
 function lowerHead(){const f=T.p[0],k=T.k,X=T.piv[0],top=(p,x)=>{x=Math.floor(x);if(x<0||x>=p.w)return 1e9;for(let y=0;y<p.h;y++)if(p.m[y*p.w+x])return y;return 1e9};
  let d=(S.low/100-T.cover)*(f.h-6);if(d<.3/k)return 0;const ft=top(f,X);for(const i of[1,2]){const t=T.off[i][1]+top(T.p[i],X-T.off[i][0]);if(t<1e8)d=Math.min(d,t-ft-2/k)}
