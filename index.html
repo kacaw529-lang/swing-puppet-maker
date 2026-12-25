@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>搖擺木偶切割圖產生器</title>
+<style>
+:root{--ink:#22312c;--sub:#566660;--mat:#1f6b57;--line:#cfd9d4;--bg:#f3f6f4;--cut:#d3202b;--eng:#1c4fd6;--wood:#e0b985}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:14px 16px 6px;max-width:1180px;margin:auto}
+h1{font-size:24px;margin:0;flex:1;line-height:1.3}
+h2{font-size:18px;margin:0 0 8px}
+main{max-width:1180px;margin:auto;padding:8px 16px 40px;display:grid;grid-template-columns:330px minmax(0,1fr);gap:18px;align-items:start}
+section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+button,.file{font:inherit;font-weight:700;min-height:48px;padding:8px 16px;border-radius:8px;border:2px solid var(--mat);background:#fff;color:var(--mat);cursor:pointer}
+.main{background:var(--mat);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button[aria-pressed=true]{background:var(--mat);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within{outline:3px solid #f2a516;outline-offset:2px}
+.file{display:flex;align-items:center;justify-content:center;width:100%;margin-bottom:8px;text-align:center}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.small{font-size:15px;color:var(--sub);margin:4px 0}
+#thumbs{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+#thumbs div{border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center}
+#thumbs canvas{width:100%;height:84px;object-fit:contain;display:block}
+select,input[type=text],input[type=number]{font:inherit;width:100%;min-height:44px;padding:6px 8px;border:1px solid #93a39c;border-radius:8px;background:#fff;color:var(--ink)}
+#stage{width:100%;display:block;border-radius:10px;background:var(--mat);touch-action:none;height:min(66vh,620px)}
+#msg{padding:10px 12px;border-radius:8px;background:#e5efea;margin:0;grid-column:1/-1;position:sticky;top:0;z-index:2}
+#msg.bad{background:#fde7e5;color:#8c1219}
+#checks{list-style:none;margin:0;padding:0}
+#checks li{padding:5px 0 5px 30px;position:relative;border-top:1px solid #edf1ef}
+#checks li:first-child{border:0}
+#checks li::before{position:absolute;left:2px;content:"✓";font-weight:700;color:var(--mat)}
+#checks li.w::before{content:"!";color:#b35c00;left:8px}
+#sheet{width:100%;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:auto}
+#sheet svg{display:block;width:100%;height:auto;max-height:420px}
+dialog{border:0;border-radius:12px;padding:18px;max-width:620px;width:calc(100% - 24px);color:var(--ink)}
+dialog::backdrop{background:rgba(20,40,34,.5)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.grid label{font-size:15px}
+textarea{width:100%;height:150px;font:15px/1.5 inherit;padding:8px;border:1px solid #93a39c;border-radius:8px}
+[hidden]{display:none!important}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}h1{font-size:20px}#stage{height:56vh}}
+</style>
+</head>
+<body>
+<header><h1>搖擺木偶切割圖產生器</h1><button id="bSet">⚙️ 設定</button></header>
+<main>
+<p id="msg" role="status">請先選擇四片圖。</p>
+<div>
+ <section>
+  <h2>1. 放入圖片</h2>
+  <label class="file main">選擇四片圖<input type="file" id="fParts" accept="image/*"></label>
+  <label class="file">選擇原圖（可不選）<input type="file" id="fOrig" accept="image/*"></label>
+  <p class="small">放原圖，電腦會幫你對準位置。</p>
+  <button id="bDemo" style="width:100%">先看小熊範例</button>
+ </section>
+ <section id="sThumb" hidden>
+  <h2>2. 檢查零件名稱</h2>
+  <div id="thumbs"></div>
+ </section>
+ <section id="sCheck" hidden>
+  <h2>3. 檢查結果</h2>
+  <ul id="checks"></ul>
+ </section>
+</div>
+<div>
+ <section id="sStage" hidden>
+  <h2>4. 組合看看</h2>
+  <canvas id="stage" aria-label="木偶組合預覽"></canvas>
+  <div class="row" style="margin-top:10px">
+   <button id="mPush" aria-pressed="true">推一推</button>
+   <button id="mMove" aria-pressed="false">調整位置</button>
+   <button id="bOver" aria-pressed="false" hidden>疊上原圖</button>
+   <button id="bLow">把頭壓低</button>
+   <button id="bStraight">減少歪斜</button>
+   <button id="bReset">回到自動位置</button>
+  </div>
+  <p class="small" id="hint"></p>
+ </section>
+ <section id="sOut" hidden>
+  <h2>5. 下載切割圖</h2>
+  <label class="small" for="fname">座號或暱稱（會變成檔名）</label>
+  <div class="row"><input type="text" id="fname" maxlength="20" placeholder="例如：08號" style="flex:1;min-width:150px;width:auto"><button class="main" id="bSave">下載 SVG</button></div>
+  <p class="small"><b style="color:var(--cut)">紅線</b>切斷，<b style="color:var(--eng)">藍線</b>雕刻。<span id="size"></span></p>
+  <div id="sheet"></div>
+ </section>
+</div>
+</main>
+<dialog id="dSet">
+ <h2>⚙️ 設定（給老師）</h2>
+ <div class="grid" id="setGrid"></div>
+ <p class="small" id="setErr" role="alert" style="color:#8c1219"></p>
+ <div class="row"><button class="main" id="setOk">儲存</button><button id="setDef">恢復預設</button><button id="bTest">下載試孔板</button><button id="setNo">關閉</button></div>
+ <h2 style="margin-top:18px">Gemini 提示詞</h2>
+ <textarea id="prompt" aria-label="Gemini 提示詞"></textarea>
+ <div class="row"><button id="bCopy">複製提示詞</button></div>
+ <p class="small">版本 <span id="ver"></span>。圖片只在這台裝置處理，不會上傳。</p>
+</dialog>
+<script>
+'use strict';
+const VERSION='v1.5.0';
+const DEF={
+ height:{v:80,n:'成品高度（mm）',min:40,max:400,step:1},
+ tight:{v:2.9,n:'緊孔直徑：臉、頭後片（mm）',min:1,max:10,step:.05},
+ loose:{v:3.1,n:'鬆孔直徑：手、身體（mm）',min:1,max:10,step:.05},
+ tab:{v:5,n:'掛耳半徑（mm）',min:3,max:15,step:.5},
+ minW:{v:3,n:'最細寬度，太細會加粗（mm，0＝不加粗）',min:0,max:12,step:.5},
+ strap:{v:5,n:'肩帶、腳踝等連接處最少寬度（mm，0＝不處理）',min:0,max:15,step:.5},
+ hollow:{v:15,n:'空隙多大才鏤空（平方 mm，0＝不鏤空）',min:0,max:500,step:1},
+ short:{v:3,n:'省略多短的花紋（mm，0＝全部保留）',min:0,max:20,step:.5},
+ hatch:{v:.4,n:'塗黑處的線距（mm，0＝只描邊）',min:0,max:2,step:.1},
+ edge:{v:3,n:'竹籤孔離臉的邊緣至少幾 mm（太靠邊會自動移進來）',min:1,max:15,step:.5},
+ low:{v:30,n:'「把頭壓低」要蓋住肩膀多少（佔臉高的 %）',min:5,max:80,step:1},
+ cover:{v:15,n:'頭至少蓋住肩膀多少（佔臉高的 %，0＝不提醒）',min:0,max:80,step:1},
+ tilt:{v:10,n:'歪超過幾度就自動換竹籤孔（90＝不換）',min:0,max:90,step:1},
+ sheetW:{v:300,n:'板材寬（mm）',min:60,max:2000,step:1},
+ sheetH:{v:200,n:'板材高（mm）',min:60,max:2000,step:1},
+ gap:{v:3,n:'零件間距（mm）',min:1,max:20,step:.5},
+ thick:{v:3,n:'板厚（mm）',min:1,max:10,step:.1},
+ white:{v:240,n:'白底判斷（越小越寬鬆）',min:180,max:254,step:1},
+ dark:{v:110,n:'黑線判斷（越大越多線）',min:30,max:200,step:1},
+ cut:{v:'#ff0000',n:'切割線顏色',t:'color'},
+ eng:{v:'#0000ff',n:'雕刻線顏色',t:'color'}
+};
+const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木頭玩具」，拆成 4 個雷射切割零件。之後會用「一根竹籤」穿過頭部，把 4 片前後疊起來，讓手和身體能各自擺動。成品只有 8 公分高，造型要簡單、圓潤、厚實。
+
+【排列】純白背景，由左到右排成一列，互不碰觸，間隔明顯。4 片使用同一個縮放比例，角色為正面站姿。
+
+【零件】
+1. 臉：含頭髮、帽子、耳朵、鬍子和五官。頭要大，高度約為全身的五分之二。
+2. 手：只有「拱門形肩膀＋雙手（含袖子）」，連成一片。
+   - 外形像一座拱門：從正中間往左右彎下來，變成兩隻手。
+   - 拱門頂端要厚實，厚度約為臉高的三分之一。
+   - 拱門下方、兩手之間要完全挖空，露出純白背景。
+   - 絕對不要畫脖子、胸口、肚子、衣服前襟、扣子、腰帶或腿。
+   - 手上的物品可以保留，但要短而粗；太細長的就省略。
+3. 身體：完整的胸口、衣服、腰帶和雙腿，連成一片。身體上緣是寬寬的圓弧形，會藏在臉的後面。胸口的花紋只畫在這一片。不要畫脖子、手臂、袖子、手、臉或鬍子。
+4. 頭的後片：外形與第 1 片完全相同，內部空白。
+
+【沒有脖子，最重要】
+頭要壓低，直接蓋住肩膀和胸口上緣，完全看不到脖子：
+- 組合後，肩膀的高度在臉的鼻子到嘴巴之間，手像從下巴兩側伸出來。
+- 第 2、3 片的頂端都是寬而圓的弧形，不要畫任何細長、往上突出的脖子、把手或棍子。
+- 第 2、3 片藏在臉後面的部分，不可以比臉寬，也不可以高過頭頂。
+
+【紅點定位】
+第 1、2、3 片各畫一個純紅色（#FF0000）實心小圓點，三個一樣大，沒有外框，代表竹籤穿過的同一個位置：
+- 第 2 片：畫在拱門頂端厚實處的正中央。
+- 第 3 片：畫在身體上緣往下一點的正中央。
+- 第 1 片：畫在臉的左右正中央，高度在鼻子到嘴巴之間。
+- 三個紅點重疊時，頭要剛好蓋住肩膀，左右對齊。
+- 每個紅點四周都要留有寬度，不可以靠近邊緣。
+除了這三個紅點，其他地方都不要用紅色。
+
+【簡化線條】
+- 省略所有光影、陰影、反光、皺褶、髮絲和質感線條。
+- 每片只留 5～8 條最能認出角色的重點花紋，例如五官、扣子、口袋、腰帶或補丁。
+- 頭髮只畫大塊的外形和少數幾條分線；外輪廓不要細碎鋸齒。
+- 眼睛可以塗成實心黑色，讓表情更明顯。
+
+【畫法】每片都是單一封閉外形，外輪廓用粗黑線，內部全部填淺灰色（不要留白色），花紋用粗細一致的細黑線。被遮住的部分請合理補畫完整。手腳、耳尖都要粗，不要細長突出的部分。不要影子、立體效果、文字或背景。`;
+
+
+
+const ROLE=['1 臉','2 手','3 身體','4 頭後片'];
+const $=i=>document.getElementById(i);
+let S={};
+const loadS=()=>{let o={};try{const n=localStorage.getItem('swingtoy2');if(n)o=JSON.parse(n);else{o=JSON.parse(localStorage.getItem('swingtoy')||'{}');delete o.height;delete o.tab}}catch(e){}
+ for(const k in DEF){const d=DEF[k];let v=o[k];if(d.t){S[k]=/^#[0-9a-f]{6}$/i.test(v)?v:d.v}else{v=Number(v);S[k]=(k in o&&v>=d.min&&v<=d.max)?v:d.v}}};
+loadS();
+
+/* ---------- 影像工具 ---------- */
+function edt1(f,n,d,v,z){let k=0;v[0]=0;z[0]=-1e20;z[1]=1e20;
+ for(let q=1;q<n;q++){let s;do{const r=v[k];s=(f[q]+q*q-f[r]-r*r)/(2*q-2*r)}while(s<=z[k]&&--k>-1);k++;v[k]=q;z[k]=s;z[k+1]=1e20}
+ k=0;for(let q=0;q<n;q++){while(z[k+1]<q)k++;const r=v[k];d[q]=(q-r)*(q-r)+f[r]}}
+/* 每個 on 像素到最近 off 像素的距離；圖外視為 off */
+function dist(m,w,h,inv){const W=w+2,H=h+2,g=new Float64Array(W*H),N=Math.max(W,H),f=new Float64Array(N),d=new Float64Array(N),v=new Int32Array(N),z=new Float64Array(N+1),B=1e10;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)g[(y+1)*W+x+1]=(!!m[y*w+x])!==!!inv?B:0;
+ if(inv){for(let x=0;x<W;x++){g[x]=B;g[(H-1)*W+x]=B}for(let y=0;y<H;y++){g[y*W]=B;g[y*W+W-1]=B}}
+ for(let x=0;x<W;x++){for(let y=0;y<H;y++)f[y]=g[y*W+x];edt1(f,H,d,v,z);for(let y=0;y<H;y++)g[y*W+x]=d[y]}
+ for(let y=0;y<H;y++){for(let x=0;x<W;x++)f[x]=g[y*W+x];edt1(f,W,d,v,z);for(let x=0;x<W;x++)g[y*W+x]=d[x]}
+ const o=new Float32Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)o[y*w+x]=Math.sqrt(g[(y+1)*W+x+1]);return o}
+function comps(m,w,h){const L=new Int32Array(w*h),st=new Int32Array(w*h),out=[];let n=0;
+ for(let i=0;i<w*h;i++)if(m[i]&&!L[i]){n++;let p=0,a=0,x0=w,x1=0,y0=h,y1=0,sx=0,sy=0;st[p++]=i;L[i]=n;
+  while(p){const j=st[--p],x=j%w,y=(j-x)/w;a++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   if(x>0&&m[j-1]&&!L[j-1]){L[j-1]=n;st[p++]=j-1}if(x<w-1&&m[j+1]&&!L[j+1]){L[j+1]=n;st[p++]=j+1}
+   if(y>0&&m[j-w]&&!L[j-w]){L[j-w]=n;st[p++]=j-w}if(y<h-1&&m[j+w]&&!L[j+w]){L[j+w]=n;st[p++]=j+w}}
+  out.push({id:n,a,x0,x1,y0,y1,cx:sx/a,cy:sy/a})}
+ return{L,list:out}}
+/* 斜向相連也算同一條線 */
+function comps8(E,w,h){const m=E.slice();for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){const i=y*w+x;if(E[i]&&E[i+w+1]&&!E[i+1]&&!E[i+w])m[i+1]=1;if(E[i+1]&&E[i+w]&&!E[i]&&!E[i+w+1])m[i]=1}return comps(m,w,h)}
+/* 從邊緣灌白，剩下的就是實心零件 */
+function solid(lum,w,h,th){const bg=new Uint8Array(w*h),st=new Int32Array(w*h);let p=0;
+ const add=i=>{if(!bg[i]&&lum[i]>=th){bg[i]=1;st[p++]=i}};
+ for(let x=0;x<w;x++){add(x);add((h-1)*w+x)}for(let y=0;y<h;y++){add(y*w);add(y*w+w-1)}
+ while(p){const i=st[--p],x=i%w;if(x>0)add(i-1);if(x<w-1)add(i+1);if(i>=w)add(i-w);if(i<w*(h-1))add(i+w)}
+ const m=new Uint8Array(w*h);for(let i=0;i<w*h;i++)m[i]=bg[i]?0:1;return m}
+function trace(m,w,h){let i=0;while(i<w*h&&!m[i])i++;if(i>=w*h)return[];
+ const at=(x,y)=>x>=0&&y>=0&&x<w&&y<h&&m[y*w+x];const sx=i%w,sy=(i-sx)/w,DX=[1,0,-1,0],DY=[0,1,0,-1];
+ let x=sx,y=sy,d=0;const P=[];
+ const R=[[0,0],[-1,0],[-1,-1],[0,-1]],Lf=[[0,-1],[0,0],[-1,0],[-1,-1]];
+ do{P.push([x,y]);x+=DX[d];y+=DY[d];const r=at(x+R[d][0],y+R[d][1]),l=at(x+Lf[d][0],y+Lf[d][1]);
+  if(!r)d=(d+1)%4;else if(l)d=(d+3)%4}while(!(x===sx&&y===sy&&d===0)&&P.length<4e6);
+ return P}
+function smooth(P,n,closed){let A=P;for(let k=0;k<n;k++){const N=A.length;A=A.map((p,i)=>{if(!closed&&(i===0||i===N-1))return p;const a=A[(i+N-1)%N],b=A[(i+1)%N];return[(a[0]+2*p[0]+b[0])/4,(a[1]+2*p[1]+b[1])/4]})}return A}
+function dp(P,e){if(P.length<3)return P;const K=new Uint8Array(P.length);K[0]=K[P.length-1]=1;const st=[[0,P.length-1]];
+ while(st.length){const[a,b]=st.pop();const[ax,ay]=P[a],dx=P[b][0]-ax,dy=P[b][1]-ay,l=Math.hypot(dx,dy);let m=0,j=-1;
+  for(let i=a+1;i<b;i++){const q=l<1e-9?Math.hypot(P[i][0]-ax,P[i][1]-ay):Math.abs((P[i][0]-ax)*dy-(P[i][1]-ay)*dx)/l;if(q>m){m=q;j=i}}
+  if(m>e){K[j]=1;st.push([a,j],[j,b])}}
+ return P.filter((_,i)=>K[i])}
+function dpClosed(P,e){const h=P.length>>1;return dp(P.slice(0,h+1),e).slice(0,-1).concat(dp(P.slice(h).concat([P[0]]),e).slice(0,-1))}
+function thin(m,w,h){const I=[];for(let i=0;i<w*h;i++)if(m[i])I.push(i);let L=I,ch=true;
+ const g=(x,y)=>x>=0&&y>=0&&x<w&&y<h?m[y*w+x]:0;
+ while(ch){ch=false;for(let s=0;s<2;s++){const del=[];
+  for(const i of L){const x=i%w,y=(i-x)/w,p=[g(x,y-1),g(x+1,y-1),g(x+1,y),g(x+1,y+1),g(x,y+1),g(x-1,y+1),g(x-1,y),g(x-1,y-1)];
+   let b=0,a=0;for(let k=0;k<8;k++){b+=p[k];if(!p[k]&&p[(k+1)%8])a++}
+   if(b<2||b>6||a!==1)continue;
+   if(s===0?(p[0]&&p[2]&&p[4]||p[2]&&p[4]&&p[6]):(p[0]&&p[2]&&p[6]||p[0]&&p[4]&&p[6]))continue;del.push(i)}
+  if(del.length){ch=true;for(const i of del)m[i]=0;L=L.filter(i=>m[i])}}}
+ return L}
+function strokes(m,w,h,minLen){const L=thin(m,w,h),deg=new Map(),nb=i=>{const x=i%w,y=(i-x)/w,o=[];
+  const ok=(a,b)=>a>=0&&b>=0&&a<w&&b<h&&m[b*w+a];
+  const n=ok(x,y-1),e=ok(x+1,y),s=ok(x,y+1),q=ok(x-1,y);if(n)o.push(i-w);if(e)o.push(i+1);if(s)o.push(i+w);if(q)o.push(i-1);
+  if(!n&&!e&&ok(x+1,y-1))o.push(i-w+1);if(!s&&!e&&ok(x+1,y+1))o.push(i+w+1);if(!s&&!q&&ok(x-1,y+1))o.push(i+w-1);if(!n&&!q&&ok(x-1,y-1))o.push(i-w-1);return o};
+ for(const i of L)deg.set(i,nb(i));const used=new Set(),key=(a,b)=>a<b?a+'_'+b:b+'_'+a,out=[],pt=i=>[i%w+.5,Math.floor(i/w)+.5];
+ const walk=(a,b)=>{const P=[a,b];used.add(key(a,b));let p=a,c=b;while(deg.get(c).length===2&&c!==a){const n=deg.get(c).find(q=>q!==p);if(n===undefined||used.has(key(c,n)))break;used.add(key(c,n));P.push(n);p=c;c=n}return P};
+ const push=(P)=>{const e0=deg.get(P[0]).length,e1=deg.get(P[P.length-1]).length,spur=(e0===1)!==(e1===1);if(P.length<((spur||(e0<3&&e1<3))?minLen:3))return;out.push(P.map(pt))};
+ for(const i of L)if(deg.get(i).length!==2)for(const n of deg.get(i))if(!used.has(key(i,n)))push(walk(i,n));
+ for(const i of L)if(deg.get(i).length===2)for(const n of deg.get(i))if(!used.has(key(i,n)))push(walk(i,n));
+ return out}
+
+/* ---------- 讀圖與拆片 ---------- */
+class Friendly extends Error{}
+function toLum(src,sw,sh,max,minUp){const k=Math.min(max/Math.max(sw,sh),minUp?8:1),w=Math.max(2,Math.round(sw*k)),h=Math.max(2,Math.round(sh*k)),c=document.createElement('canvas');c.width=w;c.height=h;
+ const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,w,h);g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);
+ const d=g.getImageData(0,0,w,h).data,l=new Uint8Array(w*h),red=new Uint8Array(w*h);for(let i=0;i<w*h;i++){const R=d[4*i],q=Math.max(d[4*i+1],d[4*i+2]);l[i]=.299*R+.587*d[4*i+1]+.114*d[4*i+2];red[i]=R>140&&R-q>70?1:0}return{l,w,h,c,red}}
+/* 找紅色定位點：剛好一個、圓形、大小合理才採用，並把紅點塗掉不雕刻 */
+function findDot(R,l,m,w,h){const C=comps(R,w,h).list.filter(c=>c.a>25),big=Math.min(w,h)*.3,ok=C.filter(c=>{const a=c.x1-c.x0+1,b=c.y1-c.y0+1;return a<big&&b<big&&a/b>.65&&a/b<1.55&&c.a/(a*b)>.62});if(ok.length!==1||C.reduce((s,c)=>s+c.a,0)>ok[0].a*1.5)return null;const c=ok[0],r=Math.max(c.x1-c.x0,c.y1-c.y0)/2+4;
+ for(let y=Math.max(0,Math.floor(c.cy-r));y<=Math.min(h-1,c.cy+r);y++)for(let x=Math.max(0,Math.floor(c.cx-r));x<=Math.min(w-1,c.cx+r);x++)if(Math.hypot(x-c.cx,y-c.cy)<=r&&m[y*w+x])l[y*w+x]=213;return[c.cx+.5,c.cy+.5]}
+function split(src,sw,sh){const{l,w,h,red}=toLum(src,sw,sh,1600,true),m=solid(l,w,h,S.white),C=comps(m,w,h);
+ let P=C.list.filter(c=>c.a>w*h*.004).sort((a,b)=>b.a-a.a);if(!P.length)throw new Friendly('找不到零件。請換一張白色背景的圖。');
+ P=P.filter(c=>c.a>P[0].a*.06);
+ if(P.length<3)throw new Friendly(`只找到 ${P.length} 片。零件可能碰在一起，請用分開的四片圖。`);
+ if(P.length>4)throw new Friendly(`找到 ${P.length} 片，太多了。請換一張只有四片的圖。`);
+ const V=P.slice().sort((a,b)=>a.y0+a.y1-b.y0-b.y1),two=V.length===4&&Math.max(V[0].y1,V[1].y1)<Math.min(V[2].y0,V[3].y0),row=p=>two&&V.indexOf(p)>1?1:0;
+ P.sort((a,b)=>row(a)-row(b)||a.cx-b.cx);
+ return P.map(c=>{const pad=3,x0=c.x0-pad,y0=c.y0-pad,W=c.x1-c.x0+1+2*pad,H=c.y1-c.y0+1+2*pad,M=new Uint8Array(W*H),G=new Uint8Array(W*H).fill(255),R=new Uint8Array(W*H);
+  for(let y=c.y0;y<=c.y1;y++)for(let x=c.x0;x<=c.x1;x++){const i=y*w+x;if(C.L[i]===c.id){const j=(y-y0)*W+x-x0;M[j]=1;G[j]=l[i];R[j]=red[i]}}
+  const dot=findDot(R,G,M,W,H);const v=new Uint8Array(W*H);for(let i=0;i<v.length;i++)v[i]=M[i]&&G[i]>=S.white?1:0;return prep({m:M,l:G,w:W,h:H,dot,v})})}
+/* 手和身體裡夠大的封閉白色空隙，當成鏤空 */
+function openVoids(p,k){if(!S.hollow||!p.v)return p;const C=comps(p.v,p.w,p.h),ok=new Set(C.list.filter(c=>c.a*k*k>=S.hollow).map(c=>c.id));if(!ok.size)return p;const m=p.m.slice();for(let i=0;i<m.length;i++)if(ok.has(C.L[i]))m[i]=0;return prep({m,l:p.l,w:p.w,h:p.h,dot:p.dot,v:p.v})}
+function prep(p){const{m,l,w,h}=p,D=dist(m,w,h);p.D=D;const N=30,t=new Float64Array(N),k=new Float64Array(N);
+ for(let i=0;i<w*h;i++)if(m[i]&&D[i]<N){const q=D[i]|0;t[q]++;if(l[i]<S.dark)k[q]++}
+ let o=0;while(o<5&&!(t[o]&&k[o]/t[o]>.4))o++;if(o===5)o=0;else while(o<N-1&&t[o]&&k[o]/t[o]>.4)o++;p.outline=o;
+ const E=new Uint8Array(w*h);for(let i=0;i<w*h;i++)E[i]=m[i]&&l[i]<S.dark&&D[i]>o+2?1:0;p.E=E;
+ let sx=0,sy=0,a=0;for(let i=0;i<w*h;i++)if(m[i]){a++;sx+=i%w;sy+=(i/w)|0}p.cx=sx/a;p.cy=sy/a;p.area=a;
+ return p}
+function findPivot(f){const W=f.w,H=f.h,w=W-6,h=H-6,need=w*.1;if(f.dot&&f.D[Math.floor(f.dot[1])*W+Math.floor(f.dot[0])]>need*.5)return f.dot.slice();
+ let sx=0,n=0;for(let y=Math.floor(H*.4);y<H;y++)for(let x=0;x<W;x++)if(f.m[y*W+x]){sx+=x;n++}const cx=sx/n,DE=dist(f.E,W,H),r=Math.max(2.5,w*.02),K=new Uint8Array(W*H),Q=new Uint8Array(W*H);
+ for(let i=0;i<K.length;i++){K[i]=DE[i]>r?1:0;Q[i]=f.m[i]&&!f.E[i]?1:0}let best=null,bs=1e9;
+ const look=(M,lo,hi,fill)=>{for(const c of comps(M,W,H).list){const bw=c.x1-c.x0+1,bh=c.y1-c.y0+1,q=bw/bh;if(bw<w*lo||bw>w*hi||bh>h*.3||q<.5||q>2.2||c.a/(bw*bh)<fill)continue;const dx=Math.abs(c.cx-cx)/w,y=(c.cy-3)/h;
+  if(dx>.09||y<.15||y>.8||f.D[Math.round(c.cy)*W+Math.round(c.cx)]<need)continue;const v=dx+Math.abs(y-.5)*.3-Math.min(.12,bw/w)*.6;if(v<bs){bs=v;best=[c.cx+.5,c.cy+.5]}}};
+ look(K,.01,.3,.5);look(Q,.07,.32,.6);if(best)return best;
+ /* 找不到鼻子：放在臉的中軸、中間高度 */
+ const y=Math.round(H*.52),x=Math.round(cx);if(f.D[y*W+x]>=need)return[x+.5,y+.5];
+ let bd=-1;for(let j=0;j<H*.75;j++)for(let i=0;i<W;i++){const d=f.D[j*W+i]-Math.abs(i-cx)*.5;if(d>bd){bd=d;best=[i+.5,j+.5]}}return best}
+function topX(p){const n=Math.max(3,Math.round(p.h*.05));let s=0,a=0;for(let y=0;y<n+3;y++)for(let x=0;x<p.w;x++)if(p.m[y*p.w+x]){s+=x;a++}return s/a}
+
+/* ---------- 對準原圖：每片各自找「大小＋位置」，用輪廓線方向與外形一起評分 ---------- */
+const BIN=6;
+function resizePart(p,r){if(Math.abs(r-1)<.015)return p;const w=Math.max(8,Math.round(p.w*r)),h=Math.max(8,Math.round(p.h*r)),a=document.createElement('canvas'),b=document.createElement('canvas');a.width=p.w;a.height=p.h;b.width=w;b.height=h;
+ const g=a.getContext('2d'),I=g.createImageData(p.w,p.h);for(let i=0;i<p.m.length;i++){I.data[4*i]=p.l[i];I.data[4*i+1]=p.m[i]?255:0;I.data[4*i+2]=p.v&&p.v[i]?255:0;I.data[4*i+3]=255}g.putImageData(I,0,0);
+ const q=b.getContext('2d',{willReadFrequently:true});q.imageSmoothingQuality='high';q.drawImage(a,0,0,w,h);const d=q.getImageData(0,0,w,h).data,m=new Uint8Array(w*h),l=new Uint8Array(w*h),v=new Uint8Array(w*h);for(let i=0;i<w*h;i++){m[i]=d[4*i+1]>127?1:0;v[i]=m[i]&&d[4*i+2]>127?1:0;l[i]=m[i]?d[4*i]:255}return prep({m,l,w,h,v,dot:p.dot&&[p.dot[0]*w/p.w,p.dot[1]*h/p.h]})}
+function features(p){const out=[],line=(P,wt,c)=>{const n=P.length,st=5;for(let i=0;i<n;i+=st){const a=P[c?(i+n-4)%n:Math.max(0,i-4)],b=P[c?(i+4)%n:Math.min(n-1,i+4)];let t=Math.atan2(b[1]-a[1],b[0]-a[0]);if(t<0)t+=Math.PI;out.push([P[i][0],P[i][1],Math.round(t/Math.PI*BIN)%BIN,wt])}};
+ line(smooth(trace(p.m,p.w,p.h),6,true),1,true);for(const s of strokes(p.E.slice(),p.w,p.h,10))line(smooth(s,3,false),.5,false);
+ const k=Math.max(1,Math.ceil(out.length/320));return out.filter((_,i)=>i%k===0)}
+function shrink(p,s){const w=Math.max(1,Math.ceil(p.w*s)),h=Math.max(1,Math.ceil(p.h*s)),P=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=Math.min(p.w-1,((x+.5)/s)|0),b=Math.min(p.h-1,((y+.5)/s)|0);if(p.m[b*p.w+a])P.push(x,y)}return Int16Array.from(P)}
+function register(parts,off,orig){const G=170,pad=14,{l,w,h}=toLum(orig.src,orig.w,orig.h,700),m=l.map(v=>v<251?1:0),C=comps(m,w,h).list.sort((a,b)=>b.a-a.a)[0];if(!C)return null;
+ const bw=C.x1-C.x0+1,bh=C.y1-C.y0+1,gk=G/Math.max(bw,bh),W=Math.ceil(bw*gk)+2*pad,H=Math.ceil(bh*gk)+2*pad,kc=w/orig.w,cn=document.createElement('canvas');cn.width=W;cn.height=H;
+ const cg=cn.getContext('2d',{willReadFrequently:true});cg.fillStyle='#fff';cg.fillRect(0,0,W,H);cg.imageSmoothingQuality='high';cg.drawImage(orig.src,C.x0/kc,C.y0/kc,bw/kc,bh/kc,pad,pad,bw*gk,bh*gk);const d=cg.getImageData(0,0,W,H).data;
+ const O=new Uint8Array(W*H);let tot=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const a=Math.floor((x-pad+.5)/gk)+C.x0,b=Math.floor((y-pad+.5)/gk)+C.y0;if(a>=0&&b>=0&&a<w&&b<h&&m[b*w+a]){O[y*W+x]=1;tot++}}
+ const mag=new Float32Array(W*H),dir=new Uint8Array(W*H);for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){let bm=0,bx=0,by=0;for(let c=0;c<3;c++){const v=(X,Y)=>d[4*(Y*W+X)+c],gx=v(x+1,y-1)+2*v(x+1,y)+v(x+1,y+1)-v(x-1,y-1)-2*v(x-1,y)-v(x-1,y+1),gy=v(x-1,y+1)+2*v(x,y+1)+v(x+1,y+1)-v(x-1,y-1)-2*v(x,y-1)-v(x+1,y-1),q=Math.hypot(gx,gy);if(q>bm){bm=q;bx=gx;by=gy}}
+  mag[y*W+x]=bm;let t=Math.atan2(by,bx)+Math.PI/2;t=(t+2*Math.PI)%Math.PI;dir[y*W+x]=Math.round(t/Math.PI*BIN)%BIN}
+ const F=[];for(let b=0;b<BIN;b++){const e=new Uint8Array(W*H);for(let i=0;i<e.length;i++){const q=Math.abs(dir[i]-b);if(mag[i]>90&&(q<=1||q===BIN-1))e[i]=1}const D=dist(e,W,H,true),f=new Float32Array(W*H);for(let i=0;i<f.length;i++)f[i]=Math.exp(-D[i]/1.6);F.push(f)}
+ const s0=G*bh/Math.max(bw,bh)/(Math.max(...parts.map((p,i)=>off[i][1]+p.h))-Math.min(...parts.map((p,i)=>off[i][1])));
+ const cham=(ft,s,ox,oy)=>{let a=0,n=0,out=0;for(const q of ft){const x=(ox+q[0]*s)|0,y=(oy+q[1]*s)|0;n+=q[3];if(x>=0&&y>=0&&x<W&&y<H){const j=y*W+x;a+=q[3]*F[q[2]][j];if(!O[j]&&F[q[2]][j]<.3)out+=q[3]}else out+=q[3]}return(a-out*.6)/n};
+ /* 逐片搜尋候選 */
+ const ft=parts.map(features),cand=ft.map((f,i)=>{const p=parts[i],few=f.filter((_,j)=>j%2===0),L=[];for(let q=0;q<21;q++){const s=s0*.55*Math.pow(1.045,q);for(let y=0;y<H-p.h*s*.6;y+=2)for(let x=-4;x<W-p.w*s*.6;x+=2){const cy=y+p.h*s/2;if(i===0&&cy>H*.6||i===2&&cy<H*.4)continue;const v=cham(few,s,x,y);if(v>.2)L.push({s,x,y,v})}}
+  L.sort((a,b)=>b.v-a.v);const K=[];for(const c of L){if(!K.some(o=>Math.hypot(o.x-c.x,o.y-c.y)<9&&Math.abs(o.s/c.s-1)<.1))K.push(c);if(K.length>=26)break}
+  for(const c of K)c.px=shrink(p,c.s);return K});
+ if(cand.some(c=>!c.length))return null;
+ const st=new Int32Array(W*H);let tk=0,last=0;const iou=t=>{tk++;let inn=0,out=0;for(const c of t){const a=c.px,ox=Math.round(c.x),oy=Math.round(c.y);for(let j=0;j<a.length;j+=2){const x=a[j]+ox,y=a[j+1]+oy;if(x<0||y<0||x>=W||y>=H){out++;continue}const k=y*W+x;if(st[k]!==tk){st[k]=tk;O[k]?inn++:out++}}}last=inn/(inn+out);return inn/(tot+out)};
+ const total=t=>iou(t)+.45*(t[0].v+t[1].v+t[2].v)/3*2-.25*Math.max(0,Math.abs(Math.log(t[1].s/t[2].s))-.05);let tops=[];for(const a of cand[0])for(const b of cand[1])for(const c of cand[2])tops.push({t:[a,b,c],v:total([a,b,c])});tops.sort((a,b)=>b.v-a.v);tops=tops.slice(0,4);
+ for(const o of tops)for(const z of[2,1,.5]){let go=true,n=0;while(go&&n++<14){go=false;for(let i=0;i<3;i++)for(const[dx,dy,ds]of[[z,0,1],[-z,0,1],[0,z,1],[0,-z,1],[0,0,1+z*.012],[0,0,1-z*.012]]){const c=o.t[i],s=c.s*ds,x=c.x+dx-(s-c.s)*parts[i].w/2,y=c.y+dy-(s-c.s)*parts[i].h/2,nc={s,x,y,v:cham(ft[i],s,x,y),px:ds===1?c.px:shrink(parts[i],s)},t=o.t.slice();t[i]=nc;const v=total(t);if(v>o.v+1e-5){o.v=v;o.t=t;go=true}}}}
+ tops.sort((a,b)=>b.v-a.v);const t=tops[0].t,ref=Math.max(t[1].s,t[2].s,t[0].s),X0=t[0].x,Y0=t[0].y;
+ return{off:t.map(c=>[(c.x-X0)/ref,(c.y-Y0)/ref]),ratio:t.map(c=>c.s/ref),bg:tot>.85*bw*bh*gk*gk,score:(iou(t),tot>.85*bw*bh*gk*gk?Math.min(last,(t[0].v+t[1].v+t[2].v)/3+.2):last),line:t.map(c=>c.v),img:{k:gk*kc/ref,x:(pad-C.x0*gk-X0)/ref,y:(pad-C.y0*gk-Y0)/ref}}}
+
+/* ---------- 產生切割零件（單位 mm，原點＝樞軸） ---------- */
+let T=null;/* {all,role,orig,off,piv,auto,reg,out,k} */
+function scaleK(){let a=1e9,b=-1e9;for(let i=0;i<3;i++){const p=T.p[i];a=Math.min(a,T.off[i][1]+3);b=Math.max(b,T.off[i][1]+p.h-3)}return S.height/(b-a)}
+function build(i,k){const p=T.p[i],r=S.tab/k,px=T.piv[0]-T.off[i][0],py=T.piv[1]-T.off[i][1],q=Math.ceil(r)+4+Math.ceil(S.minW/k);
+ const x0=Math.floor(Math.min(0,px-r))-q,y0=Math.floor(Math.min(0,py-r))-q,x1=Math.ceil(Math.max(p.w,px+r))+q,y1=Math.ceil(Math.max(p.h,py+r))+q,w=x1-x0,h=y1-y0;let m=new Uint8Array(w*h);
+ for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++)if(p.m[y*p.w+x])m[(y-y0)*w+x-x0]=1;
+ const PX=px-x0,PY=py-y0,tab=[];
+ let D=dist(m,w,h),thick=0;
+ if(S.minW>0){const R=S.minW/2/k,er=new Uint8Array(w*h);for(let j=0;j<er.length;j++)er[j]=D[j]>R?1:0;const back=dist(er,w,h,true),res=new Uint8Array(w*h);
+  for(let j=0;j<res.length;j++)res[j]=m[j]&&back[j]>R+1.5?1:0;const C=comps(res,w,h),ok=new Set(C.list.filter(c=>c.a*k*k>2).map(c=>c.id));thick=ok.size;
+  if(thick){const add=[];for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const j=y*w+x;if(!ok.has(C.L[j])||D[j]*k<.45)continue;if(Math.hypot(D[j+1]-D[j-1],D[j+w]-D[j-w])<1.5)add.push([x,y])}
+   for(const[x,y]of add)disc(m,w,h,x,y,R)}}
+ if(i){D=dist(m,w,h);const dp0=D[Math.round(PY)*w+Math.round(PX)];if(dp0<r&&dp0*k>=2){/* 孔已在零件上，只是周圍太薄：以孔為中心對稱加厚 */
+   for(let y=Math.floor(PY-r);y<=PY+r;y++)for(let x=Math.floor(PX-r);x<=PX+r;x++)if(Math.hypot(x-PX,y-PY)<=r&&!m[y*w+x]){m[y*w+x]=1;if((x+y)%3===0)tab.push([(x-PX)*k,(y-PY)*k])}}
+  else if(dp0<r){let b=1e18,t=null,lim=r*.85,mx=0;for(let j=0;j<D.length;j++)if(D[j]>mx)mx=D[j];lim=Math.min(lim,mx*.9);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(D[y*w+x]>=lim){const d=((x-PX)*2.2)**2+(y-PY)**2;if(d<b){b=d;t=[x,y]}}
+   {let q=0,c=null;const X0=Math.round(PX);for(let y=Math.max(0,Math.floor(PY-2*r));y<=Math.min(h-1,PY+2*r);y++){const v=D[y*w+X0];if(v>q){q=v;c=[PX,y]}}if(c&&q*k>=2)t=c}
+   /* 加寬的部分只放在臉後面夠深的地方，擺動時才不會露出來 */
+   const F=T.p[0],hid=(x,y)=>{const a=Math.round(x+x0+T.off[i][0]),c=Math.round(y+y0+T.off[i][1]);return a>=0&&c>=0&&a<F.w&&c<F.h&&F.D[c*F.w+a]*k>3};
+   /* 往下接到肩膀，越往下越寬，像脖子而不是長棍 */
+   const dx=t[0]-PX,dy=t[1]-PY,len=Math.hypot(dx,dy),L=len*len||1,rb=Math.min(r*2.2,r+len*.45);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const u=Math.max(0,Math.min(1,((x-PX)*dx+(y-PY)*dy)/L));const q=Math.hypot(x-PX-u*dx,y-PY-u*dy);if(q<=r+(rb-r)*u*u&&!m[y*w+x]&&(q<=r||hid(x,y))){m[y*w+x]=1;if((x+y)%3===0)tab.push([(x-PX)*k,(y-PY)*k])}}}}
+ let strap=0;if(i&&S.strap>0){D=dist(m,w,h);const R=S.strap/2/k,er=new Uint8Array(w*h);for(let j=0;j<er.length;j++)er[j]=D[j]>R?1:0;const Q=comps(er,w,h),big=new Set(Q.list.filter(c=>c.a*k*k>4).map(c=>c.id));
+  if(big.size>1){const back=dist(er,w,h,true),res=new Uint8Array(w*h);for(let j=0;j<res.length;j++)res[j]=m[j]&&back[j]>R+.5?1:0;const C=comps(res,w,h),q=Math.ceil(R+3),add=[];
+   for(const c of C.list){const hit=new Set();for(let y=Math.max(0,c.y0-q);y<=Math.min(h-1,c.y1+q);y++)for(let x=Math.max(0,c.x0-q);x<=Math.min(w-1,c.x1+q);x++){const g=Q.L[y*w+x];if(g&&big.has(g))hit.add(g)}if(hit.size<2)continue;strap++;
+    for(let y=Math.max(1,c.y0-q);y<=Math.min(h-2,c.y1+q);y++)for(let x=Math.max(1,c.x0-q);x<=Math.min(w-2,c.x1+q);x++){const j=y*w+x;if(m[j]&&D[j]<=R&&D[j]*k>.6&&Math.hypot(D[j+1]-D[j-1],D[j+w]-D[j-w])<1.5)add.push([x,y])}}
+   for(const[x,y]of add)disc(m,w,h,x,y,R)}}
+ /* 補滿小洞、保留大的鏤空、只留最大一片 */
+ const inv=new Uint8Array(w*h);for(let j=0;j<m.length;j++)inv[j]=m[j]?0:255;m=solid(inv,w,h,128);const vo=[];if(i&&S.hollow){const V=new Uint8Array(w*h);for(let j=0;j<V.length;j++)V[j]=m[j]&&inv[j]?1:0;const C=comps(V,w,h);for(const c of C.list)if(c.a*k*k>=S.hollow*.5){const W=c.x1-c.x0+3,H=c.y1-c.y0+3,t=new Uint8Array(W*H);for(let y=c.y0;y<=c.y1;y++)for(let x=c.x0;x<=c.x1;x++)if(C.L[y*w+x]===c.id){t[(y-c.y0+1)*W+x-c.x0+1]=1;m[y*w+x]=0}vo.push(dpClosed(smooth(trace(t,W,H),5,true),.05/k).map(a=>[a[0]+c.x0-1,a[1]+c.y0-1]))}}
+ const C=comps(m,w,h),big=C.list.sort((a,b)=>b.a-a.a)[0];for(let j=0;j<m.length;j++)if(C.L[j]!==big.id)m[j]=0;
+ let sx=0,sy=0,a=0;for(let j=0;j<m.length;j++)if(m[j]){a++;sx+=j%w;sy+=(j/w)|0}
+ const mm=P=>P.map(([x,y])=>[(x-PX)*k,(y-PY)*k]),cut=mm(dpClosed(smooth(trace(m,w,h),5,true),.05/k));
+ return{cut,voids:vo.map(mm),strap,tab,neck:tab.length?Math.max(...tab.map(q=>q[1])):0,thick,com:[(sx/a-PX)*k,(sy/a-PY)*k],m,w,h,PX,PY,eng:engrave(p,k,px,py,(i?S.loose:S.tight)/2,i?S.short:S.short*.5),hole:i?S.loose:S.tight}}
+function disc(m,w,h,cx,cy,r){for(let y=Math.max(0,Math.floor(cy-r));y<=Math.min(h-1,cy+r);y++)for(let x=Math.max(0,Math.floor(cx-r));x<=Math.min(w-1,cx+r);x++)if((x-cx)**2+(y-cy)**2<=r*r)m[y*w+x]=1}
+/* 這張圖一般線條的半寬（中位數） */
+function lineHalf(E,D,w,h){const v=[];for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(E[i]&&Math.hypot(D[i+1]-D[i-1],D[i+w]-D[i-w])<1)v.push(D[i])}if(!v.length)return 0;v.sort((a,b)=>a-b);return v[v.length>>1]}
+function engrave(p,k,px,py,hr,short){const{w,h}=p,E=p.E.slice(),D=dist(E,w,h),R=Math.max(.7/k,lineHalf(E,D,w,h)*2.1),er=new Uint8Array(w*h);for(let i=0;i<er.length;i++)er[i]=D[i]>R?1:0;{const Q=comps(er,w,h),ok=new Set(Q.list.filter(c=>c.a*k*k>.5).map(c=>c.id));for(let i=0;i<er.length;i++)if(!ok.has(Q.L[i]))er[i]=0}
+ const out=[],B=dist(er,w,h,true),bl=new Uint8Array(w*h);let any=false;for(let i=0;i<bl.length;i++)if(E[i]&&B[i]<=R+1){bl[i]=1;any=true}
+ if(any&&er.some(v=>v)){const C=comps(bl,w,h);for(const c of C.list){if(c.a*k*k<.8)continue;const W=c.x1-c.x0+3,H=c.y1-c.y0+3,t=new Uint8Array(W*H);for(let y=c.y0;y<=c.y1;y++)for(let x=c.x0;x<=c.x1;x++)if(C.L[y*w+x]===c.id)t[(y-c.y0+1)*W+x-c.x0+1]=1;
+   const P=dpClosed(smooth(trace(t,W,H),4,true),.05/k).map(q=>[q[0]+c.x0-1,q[1]+c.y0-1]);P.push(P[0]);out.push(P);
+   if(S.hatch>0&&c.a*k*k<60){const st=Math.max(1,S.hatch/k),n=.3/k;for(let y=c.y0+st;y<c.y1;y+=st){const Y=Math.round(y);let a=-1;for(let x=c.x0;x<=c.x1+1;x++){const on=x<=c.x1&&C.L[Y*w+x]===c.id;if(on&&a<0)a=x;if(!on&&a>=0){if(x-a>2*n+1)out.push([[a+n,Y+.5],[x-n,Y+.5]]);a=-1}}}}}
+  const near=dist(bl,w,h,true);for(let i=0;i<E.length;i++)if(near[i]<2)E[i]=0}
+ if(short>0){const C=comps8(E,w,h),no=new Set(C.list.filter(c=>Math.hypot(c.x1-c.x0,c.y1-c.y0)*k<short).map(c=>c.id));for(let i=0;i<E.length;i++)if(no.has(C.L[i]))E[i]=0}
+ for(const s of strokes(E,w,h,Math.max(4,.9/k,short*.5/k)))out.push(dp(smooth(s,3,false),.05/k));
+ const res=[];for(const P of out){let c=[];for(const[x,y]of P){const X=(x-px)*k,Y=(y-py)*k;if(Math.hypot(X,Y)<hr+.2){if(c.length>1)res.push(c);c=[]}else c.push([X,Y])}if(c.length>1)res.push(c)}return res}
+function rebuild(){const k=T.k=scaleK();T.out=[0,1,2].map(i=>build(i,k));T.out.push({...T.out[0],eng:[]});
+ for(const o of T.out){o.path=path2(o.cut,true);for(const v of o.voids)o.path.addPath(path2(v,true));o.epath=new Path2D();for(const e of o.eng)o.epath.addPath(path2(e));o.rest=Math.atan2(o.com[0],o.com[1])}
+ report();sheet();draw()}
+function path2(P,c){const q=new Path2D();P.forEach((a,i)=>i?q.lineTo(a[0],a[1]):q.moveTo(a[0],a[1]));if(c)q.closePath();return q}
+function report(){const L=[],o=T.out,f=o[0],deg=r=>Math.round(Math.abs(r)*57.3);const add=(t,w)=>L.push([t,w]);
+ if(T.reg&&T.auto&&JSON.stringify([T.off,T.piv])===JSON.stringify([T.auto.off,T.auto.piv]))add(T.reg.bg?'已照原圖的線條對好位置。':`木偶有 ${Math.round(T.reg.score*100)}% 和原圖重疊。`,T.reg.score<.85);
+ if(T.reg){const mx=T.reg.ratio,ch=['臉','手','身體'].filter((_,i)=>mx[i]<.96);if(ch.length)add(`${ch.join('、')}畫得太大，已照原圖縮小。`,false)}
+ const edge=dist(f.m,f.w,f.h)[Math.round(f.PY)*f.w+Math.round(f.PX)]*T.k-S.tight/2;
+ if(T.dots)add(T.moved&&T.piv[0]===T.auto.piv[0]&&T.piv[1]===T.auto.piv[1]?'竹籤孔已移到比較不會歪的位置。':'找到三個紅點，樞軸對好了。',false);
+ if(T.reject)add(T.dots?'四片圖和原圖畫法不同，改用紅點對位。':'四片圖和原圖差很多，沒有照原圖對位。',!T.dots);
+ const nk=Math.max(o[1].neck,o[2].neck);if(nk>S.tab*2.5)add('四片圖的脖子太短，電腦已補上一段。',true);
+ if(T.nudged)add('竹籤孔太靠邊，已經移進來一點。',false);
+ add(edge<S.edge-.15?'竹籤孔太靠近臉的邊緣，請移進來。':'竹籤孔位置安全。',edge<S.edge-.15);
+ let show=false;for(let i=1;i<3;i++)for(const a of[0,o[i].rest-.2,o[i].rest,o[i].rest+.2]){const c=Math.cos(a),s=Math.sin(a);let n=0;for(const[x,y]of o[i].tab){const X=Math.round((c*x-s*y)/T.k+f.PX),Y=Math.round((s*x+c*y)/T.k+f.PY);if(!(X>=0&&Y>=0&&X<f.w&&Y<f.h&&f.m[Y*f.w+X]))n++}if(n*3*T.k*T.k>2)show=true}
+ T.show=show;
+ add(show?'掛耳會從臉旁邊露出來一點。':'掛耳藏在臉後面。',show);
+ if(nk<=S.tab*2.5&&[1,2].some(i=>o[i].tab.length*3*T.k*T.k>3))add('竹籤孔旁邊太薄，已經加厚。',false);
+ T.cover=headCover();if(T.cover<S.cover/100)add('頭沒有蓋住肩膀，看起來有脖子。請按「把頭壓低」。',true);else add('頭有蓋住肩膀。',false);
+ const n=o[0].thick+o[1].thick+o[2].thick;add(S.minW===0?'沒有檢查太細的地方。':n?`有 ${n} 個太細的地方，已經加粗。`:'沒有太細的地方。',S.minW===0);
+ const sp=o[1].strap+o[2].strap;if(sp)add('有連接的地方太窄，已經加粗。',false);const vn=o[1].voids.length+o[2].voids.length;if(vn)add(`有 ${vn} 個鏤空的洞。`,false);
+ add(`放手後，手會歪 ${deg(o[1].rest)} 度。`,deg(o[1].rest)>10);add(`放手後，身體會歪 ${deg(o[2].rest)} 度。`,deg(o[2].rest)>10);
+ add(`竹籤剪 ${(S.thick*4+.5).toFixed(1)} mm 長。`,false);
+ T.checks=L;$('checks').replaceChildren(...L.map(([t,w])=>{const e=document.createElement('li');e.textContent=t;if(w)e.className='w';return e}))}
+
+/* 頭蓋住肩膀多少（佔臉高的比例）。肩膀＝身體由上往下，寬度第一次達到上半身寬度六成的那一列 */
+function headCover(){const f=T.out[0],b=T.out[2],k=T.k,W=[];for(let y=0;y<b.h;y++){let a=-1,c=-1;for(let x=0;x<b.w;x++)if(b.m[y*b.w+x]){if(a<0)a=x;c=x}W.push(a<0?0:c-a+1)}
+ const y0=W.findIndex(v=>v>0),y1=b.h-1-[...W].reverse().findIndex(v=>v>0),up=W.slice(y0,Math.round(y0+(y1-y0)*.6)),need=Math.max(...up)*.6,sh=(W.findIndex(v=>v>=need)-b.PY)*k;
+ let lo=0;const X=Math.round(f.PX);for(let y=0;y<f.h;y++)if(f.m[y*f.w+X])lo=y;const ys=f.cut.map(p=>p[1]),H=Math.max(...ys)-Math.min(...ys);return((lo-f.PY)*k-sh)/H}
+
+/* ---------- 排版與 SVG ---------- */
+const f2=n=>(Math.round(n*100)/100).toString();
+const dstr=(P,x,y,c)=>'M'+P.map(p=>f2(p[0]+x)+' '+f2(p[1]+y)).join('L')+(c?'Z':'');
+function layout(){const g=S.gap,I=T.out.map((o,i)=>{const X=o.cut.map(p=>p[0]),Y=o.cut.map(p=>p[1]),x0=Math.min(...X),y0=Math.min(...Y);return{o,i,x0,y0,w:Math.max(...X)-x0,h:Math.max(...Y)-y0}});
+ let best=null;const perm=(a,n=[])=>a.length?a.flatMap((v,j)=>perm(a.filter((_,q)=>q!==j),n.concat(v))):[n];
+ for(const od of perm([0,1,2,3])){const pos=[];let x=g,y=g,rh=0,mw=0;for(const j of od){const t=I[j];
+   const last=pos[pos.length-1];if(last&&!last.st&&x-last.w-g===last.x&&t.w<=last.w+.01&&last.y+last.h+g+t.h+g<=S.sheetH&&last.h+g+t.h<=Math.max(rh,...I.map(q=>q.h))){pos.push({j,x:last.x,y:last.y+last.h+g,w:t.w,h:t.h,st:1});rh=Math.max(rh,last.h+g+t.h);continue}
+   if(x+t.w+g>S.sheetW&&x>g){x=g;y+=rh+g;rh=0}pos.push({j,x,y,w:t.w,h:t.h});x+=t.w+g;mw=Math.max(mw,x);rh=Math.max(rh,t.h)}
+  const H=y+rh+g,fit=mw<=S.sheetW&&H<=S.sheetH,sc=(fit?0:1e9)+mw*H;if(!best||sc<best.sc)best={sc,pos,W:mw,H,fit}}
+ return{...best,I}}
+function wrapSVG(W,H,eng,holes,cut){return`<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${f2(W)}mm" height="${f2(H)}mm" viewBox="0 0 ${f2(W)} ${f2(H)}">
+<g id="engrave" inkscape:groupmode="layer" inkscape:label="1-engrave" fill="none" stroke="${S.eng}" stroke-width="0.1">
+${eng}
+</g>
+<g id="holes" inkscape:groupmode="layer" inkscape:label="2-holes" fill="none" stroke="${S.cut}" stroke-width="0.1">
+${holes}
+</g>
+<g id="cut" inkscape:groupmode="layer" inkscape:label="3-cut" fill="none" stroke="${S.cut}" stroke-width="0.1">
+${cut}
+</g>
+</svg>`}
+function makeSVG(){const L=layout(),E=[],Q=[],C=[];for(const p of L.pos){const t=L.I[p.j],x=p.x-t.x0,y=p.y-t.y0;C.push(`<path id="part${p.j+1}" d="${dstr(t.o.cut,x,y,true)}"/>`);for(const v of t.o.voids)Q.push(`<path d="${dstr(v,x,y,true)}"/>`);Q.push(`<circle cx="${f2(x)}" cy="${f2(y)}" r="${t.o.hole/2}"/>`);if(t.o.eng.length)E.push(`<path d="${t.o.eng.map(e=>dstr(e,x,y)).join('')}"/>`)}
+ return{svg:wrapSVG(L.W,L.H,E.join('\n'),Q.join('\n'),C.join('\n')),L}}
+function sheet(){const{svg,L}=makeSVG();T.svg=svg;$('sheet').innerHTML=svg.replace(/^<\?xml.*\n/,'').replace(/stroke-width="0.1"/g,'stroke-width="0.4"');$('size').textContent=`需要 ${Math.ceil(L.W)} × ${Math.ceil(L.H)} mm 的木板。`+(L.fit?'':' 超過板材大小，請老師幫忙調整。');$('size').style.color=L.fit?'':'#8c1219'}
+const SEG={0:'abcdef',1:'bc',2:'abged',3:'abgcd',4:'fgbc',5:'afgcd',6:'afgedc',7:'abc',8:'abcdefg',9:'abcdfg'};
+function digits(s,x,y){let d='';const z={a:[0,0,2,0],b:[2,0,2,2],c:[2,2,2,4],d:[0,4,2,4],e:[0,2,0,4],f:[0,0,0,2],g:[0,2,2,2]};for(const c of s){if(c==='.'){d+=`M${f2(x)} ${f2(y+4)}L${f2(x+.3)} ${f2(y+4)}`;x+=1.2;continue}for(const q of SEG[c]){const v=z[q];d+=`M${f2(x+v[0])} ${f2(y+v[1])}L${f2(x+v[2])} ${f2(y+v[3])}`}x+=3.2}return d}
+function testSVG(){const v=[2.7,2.8,2.9,3,3.1,3.2,3.3],W=v.length*12+6,H=22;return wrapSVG(W+4,H+4,`<path d="${v.map((a,i)=>digits(a.toFixed(1),2+3+i*12+2.6,16)).join('')}"/>`,v.map((a,i)=>`<circle cx="${2+3+i*12+6}" cy="9" r="${a/2}"/>`).join('\n'),`<rect x="2" y="2" width="${W}" height="${H}" rx="2"/>`)}
+function save(txt,name){const u=URL.createObjectURL(new Blob([txt],{type:'image/svg+xml'})),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+
+/* ---------- 預覽 ---------- */
+const cv=$('stage'),cx=cv.getContext('2d');let mode='push',over=false,th=[0,0,0,0],vel=[0,0,0,0],raf=0,view={s:1,x:0,y:0},drag=null;
+const COL=['#f0d3a4','#dfb57e','#c1905c','#a87a4a'];
+function draw(){if(!T||!T.out)return;const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1),W=r.width,H=r.height;if(!W)return;if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+ if(!drag||drag.t==='spin'){let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;T.out.forEach((o,i)=>{for(const a of(i===1||i===2)?[0,o.rest]:[0]){const c=Math.cos(a),s=Math.sin(a);for(const[x,y]of o.cut){const X=c*x-s*y,Y=s*x+c*y;x0=Math.min(x0,X);x1=Math.max(x1,X);y0=Math.min(y0,Y);y1=Math.max(y1,Y)}}});
+  view.s=Math.min((W-40)/(x1-x0),(H-40)/(y1-y0));view.x=W/2-view.s*(x0+x1)/2;view.y=H/2-view.s*(y0+y1)/2}
+ cx.setTransform(d,0,0,d,0,0);cx.clearRect(0,0,W,H);cx.strokeStyle='rgba(255,255,255,.14)';cx.lineWidth=1;cx.beginPath();const st=10*view.s;for(let x=view.x%st;x<W;x+=st){cx.moveTo(x,0);cx.lineTo(x,H)}for(let y=view.y%st;y<H;y+=st){cx.moveTo(0,y);cx.lineTo(W,y)}cx.stroke();
+ cx.translate(view.x,view.y);cx.scale(view.s,view.s);cx.lineJoin='round';
+ for(const i of[3,2,1,0]){const o=T.out[i],p=drag&&drag.t==='move'&&drag.i===i?drag.d:[0,0];cx.save();cx.translate(p[0],p[1]);cx.rotate(th[i]);cx.fillStyle=COL[i];cx.strokeStyle='#4a2f14';cx.lineWidth=.45;cx.fill(o.path,'evenodd');cx.stroke(o.path);cx.lineWidth=.35;cx.stroke(o.epath);cx.restore()}
+ if(over&&T.reg&&mode==='move'){const g=T.reg.img,k=T.k;cx.globalAlpha=.5;cx.drawImage(T.orig.src,(g.x-T.piv[0])*k,(g.y-T.piv[1])*k,T.orig.w*g.k*k,T.orig.h*g.k*k);cx.globalAlpha=1}
+ const q=drag&&drag.t==='piv'?drag.d:[0,0];cx.beginPath();cx.arc(q[0],q[1],mode==='move'?2.6:1.5,0,7);cx.fillStyle='#e8842b';cx.fill();cx.strokeStyle='#fff';cx.lineWidth=.5;cx.stroke()}
+let lastT=0;
+function tick(t){const dt=Math.min(.03,(t-lastT)/1000||.016);lastT=t;let go=false;for(const i of[1,2]){if(drag&&drag.t==='spin'&&drag.i===i)continue;const r=mode==='push'?T.out[i].rest:0,K=mode==='push'?38:120,c=mode==='push'?1.1:18;vel[i]+=(-K*Math.sin(th[i]-r)-c*vel[i])*dt;th[i]+=vel[i]*dt;if(Math.abs(vel[i])>.01||Math.abs(th[i]-r)>.002)go=true;else{th[i]=r;vel[i]=0}}draw();raf=go||drag?requestAnimationFrame(tick):0}
+const kick=()=>{if(!raf&&T&&T.out){lastT=performance.now();raf=requestAnimationFrame(tick)}};
+const pos=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left-view.x)/view.s,(e.clientY-r.top-view.y)/view.s]};
+const hit=p=>{for(const i of[0,1,2]){const c=Math.cos(-th[i]),s=Math.sin(-th[i]),x=c*p[0]-s*p[1],y=s*p[0]+c*p[1];cx.save();cx.setTransform(1,0,0,1,0,0);const h=cx.isPointInPath(T.out[i].path,x,y,'evenodd');cx.restore();if(h)return i}return-1};
+cv.onpointerdown=e=>{if(!T||!T.out)return;const p=pos(e);if(mode==='push'){const i=hit(p);if(i>0){drag={t:'spin',i,a:Math.atan2(p[1],p[0])-th[i]};kick()}}
+ else if(Math.hypot(p[0],p[1])*view.s<26)drag={t:'piv',p,d:[0,0]};else{const i=hit(p);if(i>0)drag={t:'move',i,p,d:[0,0]}}
+ if(drag)cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(!drag)return;const p=pos(e);if(drag.t==='spin'){let a=Math.atan2(p[1],p[0])-drag.a;while(a-th[drag.i]>Math.PI)a-=2*Math.PI;while(a-th[drag.i]<-Math.PI)a+=2*Math.PI;th[drag.i]=a;vel[drag.i]=0}else{drag.d=[p[0]-drag.p[0],p[1]-drag.p[1]];draw()}};
+cv.onpointerup=cv.onpointercancel=()=>{const g=drag;drag=null;if(!g)return;if(g.t==='spin'){kick();return}const d=g.d.map(v=>v/T.k);
+ if(g.t==='move')T.off[g.i]=[T.off[g.i][0]+d[0],T.off[g.i][1]+d[1]];
+ else{const f=T.p[0],n=[T.piv[0]+d[0],T.piv[1]+d[1]],x=Math.round(n[0]),y=Math.round(n[1]);if(x<0||y<0||x>=f.w||y>=f.h||!f.m[y*f.w+x]){say('竹籤孔要放在臉上喔！',1);draw();return}T.piv=n;T.nudged=safePivot()}
+ busy(()=>{rebuild();say(g.t==='piv'&&T.nudged?'太靠近邊緣了，幫你移進來一點。':'位置更新好了。')})};
+function setMode(m){mode=m;$('mPush').setAttribute('aria-pressed',m==='push');$('mMove').setAttribute('aria-pressed',m==='move');$('bOver').disabled=m!=='move';$('hint').textContent=m==='push'?'拉一拉手或身體，再放開。':'拖動手、身體，或橘色的竹籤孔。';kick()}
+
+/* ---------- 流程 ---------- */
+function say(t,bad){$('msg').textContent=t;$('msg').className=bad?'bad':''}
+function busy(fn){say('處理中，請等一下…');setTimeout(()=>{try{fn()}catch(e){console.error(e);say(e instanceof Friendly?e.message:'處理失敗，請換一張圖再試。（'+e.message+'）',1)}},40)}
+let origImg=null,partImg=null;
+function start(){busy(()=>{const all=split(partImg.src,partImg.w,partImg.h);T={all,role:all.map((_,i)=>i),orig:origImg};assign();for(const i of['sThumb','sCheck','sStage','sOut'])$(i).hidden=false;thumbs();rebuild();kick()})}
+/* 原圖對位可不可信：線條要吻合；有紅點時，脖子的紅點還要落在臉裡面而且彼此靠近 */
+function trust(r){if(!r)return false;const L=r.line,f=T.p[0];if(!T.dots)return(L[0]+L[1]+L[2])/3>=.6&&Math.min(...L)>=.45;if(Math.min(...L)<.65)return false;
+ const q=[1,2].map(i=>[(r.off[i][0]+T.p[i].dot[0]*r.ratio[i])/r.ratio[0],(r.off[i][1]+T.p[i].dot[1]*r.ratio[i])/r.ratio[0]]);
+ return q.every(([x,y])=>{x=Math.floor(x);y=Math.floor(y);return x>=0&&y>=0&&x<f.w&&y<f.h&&f.m[y*f.w+x]})&&Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1])<f.w*.2}
+function assign(){const g=r=>T.all[T.role.indexOf(r)];T.p=[g(0),g(1),g(2)];const[f,a,b]=T.p;T.piv=findPivot(f);
+ const fy=T.piv[1]+f.w*.08,ay=fy-3,ax=T.piv[0]-topX(a);T.off=[[0,0],[ax,ay],[T.piv[0]-topX(b),ay+a.h*.01]];T.reg=null;T.reject=false;
+ T.dots=!!(f.dot&&a.dot&&b.dot);if(T.dots)T.off=[[0,0],[T.piv[0]-a.dot[0],T.piv[1]-a.dot[1]],[T.piv[0]-b.dot[0],T.piv[1]-b.dot[1]]];
+ if(T.orig){const r=register(T.p,T.off,T.orig);T.reject=!trust(r);if(!T.reject){T.reg=r;T.p=T.p.map((p,i)=>resizePart(p,r.ratio[i]));T.piv=findPivot(T.p[0]);T.off=r.off.map(o=>o.slice())}}
+{const k=scaleK();T.p=T.p.map((p,i)=>i?openVoids(p,k):p)}
+ choosePivot();T.nudged=safePivot();
+ T.auto={off:T.off.map(o=>o.slice()),piv:T.piv.slice(),nudged:T.nudged};th=[0,0,0,0];vel=[0,0,0,0];$('bOver').hidden=!T.reg;
+ const bad=T.reject&&!T.dots;say(bad?'四片圖和原圖差很多，請按「調整位置」移一移。':'完成！推推看，再下載。',bad)}
+/* 臉上的紅點會讓手或身體歪太多時，改用脖子紅點（兩片的平均位置） */
+function choosePivot(){T.moved=false;if(!T.dots)return;const f=T.p[0],o=T.piv.slice(),d=i=>[T.off[i][0]+T.p[i].dot[0],T.off[i][1]+T.p[i].dot[1]],a=d(1),b=d(2),n=[(a[0]+b[0])/2,(a[1]+b[1])/2],k=scaleK();
+ const tilt=p=>{T.piv=p;return Math.max(...[1,2].map(i=>{const c=build(i,k).com;return Math.abs(Math.atan2(c[0],c[1]))*57.3}))};
+ const x=Math.floor(n[0]),y=Math.floor(n[1]),safe=x>=0&&y>=0&&x<f.w&&y<f.h&&f.D[y*f.w+x]*k-S.tight/2>=S.edge,t0=tilt(o);
+ if(t0>S.tilt&&safe&&tilt(n)<t0){T.piv=n;T.moved=true}else T.piv=o}
+const maxTilt=()=>Math.max(Math.abs(T.out[1].rest),Math.abs(T.out[2].rest))*57.3;
+/* 減少歪斜：只移動竹籤孔，零件相對位置不變，所以圖案不會錯位 */
+function steady(){const f=T.p[0],k=T.k,o=T.piv.slice(),t0=maxTilt(),e0=T.show,C=[1,2].map(i=>[o[0]+T.out[i].com[0]/k,o[1]+T.out[i].com[1]/k]),L=[],st=Math.max(2,Math.round(1/k));
+ for(let y=0;y<f.h;y+=st)for(let x=0;x<f.w;x+=st){if(f.D[y*f.w+x]*k-S.tight/2<3.5)continue;const p=[x+.5,y+.5],t=Math.max(...C.map(c=>c[1]>p[1]?Math.abs(Math.atan2(c[0]-p[0],c[1]-p[1]))*57.3:180));L.push({p,t})}
+ L.sort((a,b)=>a.t-b.t);const K=[];for(const c of L){if(c.t>t0-1)break;if(!K.some(q=>Math.hypot(q.p[0]-c.p[0],q.p[1]-c.p[1])*k<3))K.push(c);if(K.length>=8)break}
+ for(const c of K){T.piv=c.p;rebuild();if((!T.show||e0)&&maxTilt()<t0-.5)return true}
+ T.piv=o;rebuild();return false}
+/* 竹籤孔離臉的邊緣太近時，移到最近的安全位置（盡量上下移，保持左右置中）。有移動就回傳 true */
+function safePivot(){const f=T.p[0],k=scaleK(),need=(S.edge+.1+S.tight/2)/k,at=(x,y)=>x>=0&&y>=0&&x<f.w&&y<f.h?f.D[y*f.w+x]:0,[a,b]=T.piv;if(at(Math.floor(a),Math.floor(b))*k-S.tight/2>=S.edge)return false;
+ let best=null,bs=1e18,mx=0,far=null;for(let y=0;y<f.h;y++)for(let x=0;x<f.w;x++){const d=f.D[y*f.w+x];if(d>mx){mx=d;far=[x+.5,y+.5]}if(d<need)continue;const v=((x+.5-a)*3)**2+(y+.5-b)**2;if(v<bs){bs=v;best=[x+.5,y+.5]}}
+ if(best&&Math.abs(best[0]-a)<1)best[0]=a;T.piv=best||far;return true}
+/* 把頭壓低：手和身體一起往上移同樣的距離，直到頭蓋住肩膀；頂端不可以高過頭 */
+function lowerHead(){const f=T.p[0],k=T.k,X=T.piv[0],top=(p,x)=>{x=Math.floor(x);if(x<0||x>=p.w)return 1e9;for(let y=0;y<p.h;y++)if(p.m[y*p.w+x])return y;return 1e9};
+ let d=(S.low/100-T.cover)*(f.h-6);if(d<.3/k)return 0;const ft=top(f,X);for(const i of[1,2]){const t=T.off[i][1]+top(T.p[i],X-T.off[i][0]);if(t<1e8)d=Math.min(d,t-ft-2/k)}
+ if(d<.3/k)return -1;for(const i of[1,2])T.off[i]=[T.off[i][0],T.off[i][1]-d];if(safePivot())T.nudged=true;rebuild();return d*k}
+function thumbs(){$('thumbs').replaceChildren(...T.all.map((p,i)=>{const d=document.createElement('div'),c=document.createElement('canvas'),s=document.createElement('select');c.width=p.w;c.height=p.h;const g=c.getContext('2d'),I=g.createImageData(p.w,p.h);for(let j=0;j<p.m.length;j++)if(p.m[j]){I.data[4*j]=I.data[4*j+1]=I.data[4*j+2]=p.l[j];I.data[4*j+3]=255}g.putImageData(I,0,0);
+ ROLE.slice(0,Math.max(3,T.all.length)).forEach((n,k)=>s.add(new Option(n,k)));s.value=T.role[i];s.setAttribute('aria-label',`第 ${i+1} 個零件的名稱`);
+ s.onchange=()=>{const v=+s.value,j=T.role.indexOf(v);T.role[j]=T.role[i];T.role[i]=v;busy(()=>{assign();thumbs();rebuild();kick()})};d.append(c,s);return d}))}
+function read(inp,cb){const f=inp.files[0];inp.value='';if(!f)return;if(f.size>25e6){say('圖片太大了，請換小一點的。',1);return}say('處理中，請等一下…');const u=URL.createObjectURL(f),i=new Image();i.onload=()=>cb({src:i,w:i.naturalWidth,h:i.naturalHeight});i.onerror=()=>say('這張圖打不開，請換 PNG 或 JPG。',1);i.src=u}
+$('fParts').onchange=e=>read(e.target,o=>{partImg=o;start()});
+$('fOrig').onchange=e=>read(e.target,o=>{origImg=o;if(partImg)start();else say('原圖放好了，再選四片圖。')});
+/* 自創小熊範例 */
+function demo(){const c=document.createElement('canvas');c.width=1300;c.height=700;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,1300,700);g.lineJoin='round';
+ const HD='M-94 -36Q-108 -56 -96 -84Q-76 -120 -40 -98Q0 -110 40 -98Q76 -120 96 -84Q108 -56 94 -36Q108 64 0 64Q-108 64 -94 -36Z';
+ const A='M0 -30Q66 -30 82 26L104 128Q106 152 86 152Q70 152 67 132L50 54Q36 32 0 32Q-36 32 -50 54L-67 132Q-70 152 -86 152Q-106 152 -104 128L-82 26Q-66 -30 0 -30Z';
+ const B='M0 -34Q54 -34 60 30L68 214Q68 236 48 236H28Q10 236 10 218V172H-10V218Q-10 236 -28 236H-48Q-68 236 -68 214L-60 30Q-54 -34 0 -34Z';
+ const dot=()=>{g.fillStyle='#f00';g.beginPath();g.arc(0,0,7,0,7);g.fill();g.fillStyle='#000'};
+ const put=(x,y,d,ex)=>{g.save();g.translate(x,y);const p=new Path2D(d);g.fillStyle='#d5d5d5';g.fill(p);g.strokeStyle='#000';g.lineWidth=7;g.stroke(p);g.lineWidth=3.5;g.fillStyle='#000';ex&&ex();g.restore()};
+ const ell=(x,y,a,b,f)=>{g.beginPath();g.ellipse(x,y,a,b,0,0,7);f?g.fill():g.stroke()};
+ put(150,250,HD,()=>{ell(-42,-26,8,10,1);ell(42,-26,8,10,1);ell(0,0,20,15);g.beginPath();g.moveTo(-22,30);g.quadraticCurveTo(0,48,22,30);g.stroke();dot()});
+ put(470,250,A,()=>{for(const q of[-1,1]){g.beginPath();g.moveTo(q*62,112);g.lineTo(q*99,104);g.stroke()}dot()});
+ put(800,250,B,()=>{ell(0,122,32,34);for(const x of[-37,37])ell(x,218,14,8);dot()});put(1110,250,HD);
+ return{src:c,w:1300,h:700}}
+$('bDemo').onclick=()=>{origImg=null;partImg=demo();start()};
+$('mPush').onclick=()=>setMode('push');$('mMove').onclick=()=>setMode('move');
+$('bOver').onclick=()=>{over=!over;$('bOver').setAttribute('aria-pressed',over);draw()};
+$('bReset').onclick=()=>busy(()=>{T.off=T.auto.off.map(o=>o.slice());T.piv=T.auto.piv.slice();T.nudged=T.auto.nudged;rebuild();kick();say('回到自動位置了。')});
+$('bLow').onclick=()=>busy(()=>{const v=lowerHead();kick();say(v===0?'頭已經蓋住肩膀了。':v<0?'頭沒辦法再低了，請按「調整位置」移一移。':T.cover<S.cover/100?'頭壓低了一點，可是還沒蓋住肩膀。':'頭壓低了，看起來沒有脖子了！')});
+$('bStraight').onclick=()=>busy(()=>{const g=steady();kick();const m=Math.round(maxTilt());say(m>30?`還是會歪 ${m} 度，請按「調整位置」，把頭和身體對好。`:g?`竹籤孔移好了，最多歪 ${m} 度。`:`已經是最穩的位置了，最多歪 ${m} 度。`)});
+$('bSave').onclick=()=>{const n=($('fname').value.trim()||'木偶').replace(/[\\/:*?"<>|#%&{}$!'@+`=]/g,'').slice(0,20)||'木偶';save(T.svg,n+'_切割圖.svg');say('下載好了，交給老師切割吧！')};
+/* 設定 */
+function fillSet(o){$('setGrid').replaceChildren(...Object.entries(DEF).map(([k,d])=>{const l=document.createElement('label'),i=document.createElement('input');l.append(d.n,i);i.id='s_'+k;i.type=d.t||'number';if(!d.t){i.min=d.min;i.max=d.max;i.step='any'}else i.style.cssText='width:100%;height:44px';i.value=o[k];return l}));$('setErr').textContent=''}
+$('bSet').onclick=()=>{fillSet(S);$('dSet').showModal()};$('setNo').onclick=()=>$('dSet').close();
+$('setDef').onclick=()=>fillSet(Object.fromEntries(Object.entries(DEF).map(([k,d])=>[k,d.v])));
+$('setOk').onclick=()=>{const n={};for(const k in DEF){const d=DEF[k],v=$('s_'+k).value;if(d.t)n[k]=v;else{if(v===''||!(+v>=d.min&&+v<=d.max)){$('setErr').textContent=`「${d.n}」請填 ${d.min}～${d.max}。`;return}n[k]=+v}}
+ S=n;try{localStorage.setItem('swingtoy2',JSON.stringify(S))}catch(e){}$('dSet').close();if(partImg)start()};
+$('bTest').onclick=()=>save(testSVG(),'試孔板.svg');
+$('prompt').value=PROMPT;$('ver').textContent=VERSION;
+$('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('prompt').value)}catch(e){$('prompt').select();document.execCommand('copy')}$('bCopy').textContent='已複製'};
+addEventListener('resize',draw);setMode('push');
+</script>
+</body>
+</html>
