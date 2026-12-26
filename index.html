@@ -10,6 +10,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif}
 header{display:flex;align-items:center;gap:12px;padding:14px 16px 6px;max-width:1180px;margin:auto}
 h1{font-size:24px;margin:0;flex:1;line-height:1.3}
+h1 small{font-size:15px;font-weight:400;color:var(--sub);white-space:nowrap}
 h2{font-size:18px;margin:0 0 8px}
 main{max-width:1180px;margin:auto;padding:8px 16px 40px;display:grid;grid-template-columns:330px minmax(0,1fr);gap:18px;align-items:start}
 section{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
@@ -46,7 +47,7 @@ textarea{width:100%;height:150px;font:15px/1.5 inherit;padding:8px;border:1px so
 </style>
 </head>
 <body>
-<header><h1>搖擺木偶切割圖產生器</h1><button id="bSet">⚙️ 設定</button></header>
+<header><h1>搖擺木偶切割圖產生器 <small id="ver2"></small></h1><button id="bSet">⚙️ 設定</button></header>
 <main>
 <p id="msg" role="status">請先選擇四片圖。</p>
 <div>
@@ -101,7 +102,7 @@ textarea{width:100%;height:150px;font:15px/1.5 inherit;padding:8px;border:1px so
 </dialog>
 <script>
 'use strict';
-const VERSION='v1.5.1';
+const VERSION='v1.6.1';
 const DEF={
  height:{v:80,n:'成品高度（mm）',min:40,max:400,step:1},
  tight:{v:2.9,n:'緊孔直徑：臉、頭後片（mm）',min:1,max:10,step:.05},
@@ -110,6 +111,7 @@ const DEF={
  minW:{v:3,n:'最細寬度，太細會加粗（mm，0＝不加粗）',min:0,max:12,step:.5},
  strap:{v:5,n:'肩帶、腳踝等連接處最少寬度（mm，0＝不處理）',min:0,max:15,step:.5},
  hollow:{v:15,n:'空隙多大才鏤空（平方 mm，0＝不鏤空）',min:0,max:500,step:1},
+ backMin:{v:15,n:'第 4 片多出多少才採用（平方 mm，0＝一律複製臉）',min:0,max:500,step:1},
  hollowBody:{v:0,n:'身體片也要鏤空嗎（0＝不要，1＝要）',min:0,max:1,step:1},
  short:{v:3,n:'省略多短的花紋（mm，0＝全部保留）',min:0,max:20,step:.5},
  hatch:{v:.4,n:'塗黑處的線距（mm，0＝只描邊）',min:0,max:2,step:.1},
@@ -131,15 +133,23 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 【排列】純白背景，由左到右排成一列，互不碰觸，間隔明顯。4 片使用同一個縮放比例，角色為正面站姿。
 
 【零件】
-1. 臉：含頭髮、帽子、耳朵、鬍子和五官。頭要大，高度約為全身的五分之二。
+1. 臉：含頭頂的頭髮、瀏海、帽子、耳朵、鬍子和五官。頭要大，高度約為全身的五分之二。
+   - 垂到下巴以下的長髮、馬尾、辮子，還有翅膀，都不要畫在這一片，改畫在第 4 片，手才不會被蓋住。
 2. 手：只有「拱門形肩膀＋雙手（含袖子）」，連成一片。
    - 外形像一座拱門：從正中間往左右彎下來，變成兩隻手。
    - 拱門頂端要厚實，厚度約為臉高的三分之一。
    - 拱門下方、兩手之間要完全挖空，露出純白背景。
    - 絕對不要畫脖子、胸口、肚子、衣服前襟、扣子、腰帶或腿。
-   - 手上的物品可以保留，但要短而粗；太細長的就省略。
+   - 兩隻手要完整露出來，從下巴兩側往下垂到肚子的高度，不要被頭髮或衣服蓋住。
+   - 如果拿著法杖、掃把、劍等長的東西：
+     ・桿子是「一根筆直、完整、沒有中斷」的，水平橫過肚子前面，兩隻手都握在同一根桿子上。
+     ・一定要保留道具最有特色的部分，例如法杖前端的寶石和弧形裝飾、掃把的掃把頭、三叉戟的叉子。照原圖的造型完整畫在桿子的其中一端、手的外側，讓人一眼認得出來；不要省略，也不要換成普通的圓頭。
+     ・特色部分可以比原圖大一點、粗一點，細小的縫隙直接填滿；不要畫在兩手中間。
+   - 如果拿的是小東西：畫在其中一隻手上，要短而粗。
 3. 身體：完整的胸口、衣服、腰帶和雙腿，連成一片。身體上緣是寬寬的圓弧形，會藏在臉的後面。胸口的花紋只畫在這一片。不要畫脖子、手臂、袖子、手、臉或鬍子。
-4. 頭的後片：外形與第 1 片完全相同，內部空白。
+4. 頭的後片：頭的外形、大小與第 1 片完全相同，內部空白；再加上從頭後面露出來的長髮、馬尾、辮子、翅膀或背後的披風，和頭連成一片。
+   - 這些東西要從頭的左右兩側往外張開，再往下垂，超出手臂的外側，組合後才看得到；連接頭的地方要粗，尾端不要太尖細。
+   - 露出來的部分最多畫 2～3 條花紋。如果角色沒有這些東西，就和第 1 片完全一樣。
 
 【沒有脖子，最重要】
 頭要壓低，直接蓋住肩膀和胸口上緣，完全看不到脖子：
@@ -160,7 +170,7 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 - 省略所有光影、陰影、反光、皺褶、髮絲和質感線條。
 - 每片只留 5～8 條最能認出角色的重點花紋，例如五官、扣子、口袋、腰帶或補丁。
 - 頭髮只畫大塊的外形和少數幾條分線；外輪廓不要細碎鋸齒。
-- 眼睛可以塗成實心黑色，讓表情更明顯。
+- 眼睛一律塗成實心黑色的圓形或橢圓形，大小要明顯；不要畫虹膜、反光、白點或睫毛。
 
 【如果是自畫像或照文字描述設計的人物】
 - 畫成友善可愛的 Q 版卡通人物，不要寫實；保留髮型、眼鏡和衣服款式等特徵，讓人認得出來。
@@ -308,17 +318,19 @@ function register(parts,off,orig){const G=170,pad=14,{l,w,h}=toLum(orig.src,orig
 
 /* ---------- 產生切割零件（單位 mm，原點＝樞軸） ---------- */
 let T=null;/* {all,role,orig,off,piv,auto,reg,out,k} */
-function scaleK(){let a=1e9,b=-1e9;for(let i=0;i<3;i++){const p=T.p[i];a=Math.min(a,T.off[i][1]+3);b=Math.max(b,T.off[i][1]+p.h-3)}return S.height/(b-a)}
+function scaleK(){let a=1e9,b=-1e9;for(let i=0;i<T.p.length;i++){const p=T.p[i];a=Math.min(a,T.off[i][1]+3);b=Math.max(b,T.off[i][1]+p.h-3)}return S.height/(b-a)}
 function build(i,k){const p=T.p[i],r=S.tab/k,px=T.piv[0]-T.off[i][0],py=T.piv[1]-T.off[i][1],q=Math.ceil(r)+4+Math.ceil(S.minW/k);
- const x0=Math.floor(Math.min(0,px-r))-q,y0=Math.floor(Math.min(0,py-r))-q,x1=Math.ceil(Math.max(p.w,px+r))+q,y1=Math.ceil(Math.max(p.h,py+r))+q,w=x1-x0,h=y1-y0;let m=new Uint8Array(w*h);
+ const fb=i===3?[T.off[0][0]-T.off[3][0],T.off[0][1]-T.off[3][1],T.p[0].w,T.p[0].h]:[0,0,0,0],x0=Math.floor(Math.min(0,px-r,fb[0]))-q,y0=Math.floor(Math.min(0,py-r,fb[1]))-q,x1=Math.ceil(Math.max(p.w,px+r,fb[0]+fb[2]))+q,y1=Math.ceil(Math.max(p.h,py+r,fb[1]+fb[3]))+q,w=x1-x0,h=y1-y0;let m=new Uint8Array(w*h);
  for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++)if(p.m[y*p.w+x])m[(y-y0)*w+x-x0]=1;
+ if(i===3){const f=T.p[0],dx=T.off[0][0]-T.off[3][0]-x0,dy=T.off[0][1]-T.off[3][1]-y0;for(let y=0;y<f.h;y++)for(let x=0;x<f.w;x++)if(f.m[y*f.w+x]){const X=Math.round(x+dx),Y=Math.round(y+dy);if(X>=0&&Y>=0&&X<w&&Y<h)m[Y*w+X]=1}
+  /* 合併後的小縫隙補起來 */const R=.8/k,a=dist(m,w,h,true),g=new Uint8Array(w*h);for(let j=0;j<g.length;j++)g[j]=a[j]<=R?1:0;const c=dist(g,w,h);for(let j=0;j<g.length;j++)m[j]=c[j]>R?1:m[j]}
  const PX=px-x0,PY=py-y0,tab=[];
  let D=dist(m,w,h),thick=0;
  if(S.minW>0){const R=S.minW/2/k,er=new Uint8Array(w*h);for(let j=0;j<er.length;j++)er[j]=D[j]>R?1:0;const back=dist(er,w,h,true),res=new Uint8Array(w*h);
   for(let j=0;j<res.length;j++)res[j]=m[j]&&back[j]>R+1.5?1:0;const C=comps(res,w,h),ok=new Set(C.list.filter(c=>c.a*k*k>2).map(c=>c.id));thick=ok.size;
   if(thick){const add=[];for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const j=y*w+x;if(!ok.has(C.L[j])||D[j]*k<.45)continue;if(Math.hypot(D[j+1]-D[j-1],D[j+w]-D[j-w])<1.5)add.push([x,y])}
    for(const[x,y]of add)disc(m,w,h,x,y,R)}}
- if(i){D=dist(m,w,h);const dp0=D[Math.round(PY)*w+Math.round(PX)];if(dp0<r&&dp0*k>=2){/* 孔已在零件上，只是周圍太薄：以孔為中心對稱加厚 */
+ if(i&&i<3){D=dist(m,w,h);const dp0=D[Math.round(PY)*w+Math.round(PX)];if(dp0<r&&dp0*k>=2){/* 孔已在零件上，只是周圍太薄：以孔為中心對稱加厚 */
    for(let y=Math.floor(PY-r);y<=PY+r;y++)for(let x=Math.floor(PX-r);x<=PX+r;x++)if(Math.hypot(x-PX,y-PY)<=r&&!m[y*w+x]){m[y*w+x]=1;if((x+y)%3===0)tab.push([(x-PX)*k,(y-PY)*k])}}
   else if(dp0<r){let b=1e18,t=null,lim=r*.85,mx=0;for(let j=0;j<D.length;j++)if(D[j]>mx)mx=D[j];lim=Math.min(lim,mx*.9);
    for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(D[y*w+x]>=lim){const d=((x-PX)*2.2)**2+(y-PY)**2;if(d<b){b=d;t=[x,y]}}
@@ -329,7 +341,7 @@ function build(i,k){const p=T.p[i],r=S.tab/k,px=T.piv[0]-T.off[i][0],py=T.piv[1]
    const dx=t[0]-PX,dy=t[1]-PY,len=Math.hypot(dx,dy),L=len*len||1,rb=Math.min(r*2.2,r+len*.45);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const u=Math.max(0,Math.min(1,((x-PX)*dx+(y-PY)*dy)/L));const q=Math.hypot(x-PX-u*dx,y-PY-u*dy);if(q<=r+(rb-r)*u*u&&!m[y*w+x]&&(q<=r||hid(x,y))){m[y*w+x]=1;if((x+y)%3===0)tab.push([(x-PX)*k,(y-PY)*k])}}}}
  let strap=0;if(i&&S.strap>0){D=dist(m,w,h);const R=S.strap/2/k,er=new Uint8Array(w*h);for(let j=0;j<er.length;j++)er[j]=D[j]>R?1:0;const Q=comps(er,w,h),big=new Set(Q.list.filter(c=>c.a*k*k>4).map(c=>c.id));
   if(big.size>1){const back=dist(er,w,h,true),res=new Uint8Array(w*h);for(let j=0;j<res.length;j++)res[j]=m[j]&&back[j]>R+.5?1:0;const C=comps(res,w,h),q=Math.ceil(R+3),add=[];
-   for(const c of C.list){const hit=new Set();for(let y=Math.max(0,c.y0-q);y<=Math.min(h-1,c.y1+q);y++)for(let x=Math.max(0,c.x0-q);x<=Math.min(w-1,c.x1+q);x++){const g=Q.L[y*w+x];if(g&&big.has(g))hit.add(g)}if(hit.size<2)continue;strap++;
+   for(const c of C.list){const hit=new Set();for(let y=Math.max(0,c.y0-q);y<=Math.min(h-1,c.y1+q);y++)for(let x=Math.max(0,c.x0-q);x<=Math.min(w-1,c.x1+q);x++){const g=Q.L[y*w+x];if(g&&big.has(g))hit.add(g)}if(hit.size<2)continue;if(i===1&&c.cy>PY+(h-q-PY)*.5&&!cuts(m,w,h,C.L,c.id,4/k/k))continue;strap++;
     for(let y=Math.max(1,c.y0-q);y<=Math.min(h-2,c.y1+q);y++)for(let x=Math.max(1,c.x0-q);x<=Math.min(w-2,c.x1+q);x++){const j=y*w+x;if(m[j]&&D[j]<=R&&D[j]*k>.6&&Math.hypot(D[j+1]-D[j-1],D[j+w]-D[j-w])<1.5)add.push([x,y])}}
    for(const[x,y]of add)disc(m,w,h,x,y,R)}}
  /* 補滿小洞、保留大的鏤空、只留最大一片 */
@@ -337,7 +349,9 @@ function build(i,k){const p=T.p[i],r=S.tab/k,px=T.piv[0]-T.off[i][0],py=T.piv[1]
  const C=comps(m,w,h),big=C.list.sort((a,b)=>b.a-a.a)[0];for(let j=0;j<m.length;j++)if(C.L[j]!==big.id)m[j]=0;
  let sx=0,sy=0,a=0;for(let j=0;j<m.length;j++)if(m[j]){a++;sx+=j%w;sy+=(j/w)|0}
  const mm=P=>P.map(([x,y])=>[(x-PX)*k,(y-PY)*k]),cut=mm(dpClosed(smooth(trace(m,w,h),5,true),.05/k));
- return{cut,voids:vo.map(mm),strap,tab,neck:tab.length?Math.max(...tab.map(q=>q[1])):0,thick,com:[(sx/a-PX)*k,(sy/a-PY)*k],m,w,h,PX,PY,eng:engrave(p,k,px,py,(i?S.loose:S.tight)/2,i?S.short:S.short*.5),hole:i?S.loose:S.tight}}
+ return{cut,voids:vo.map(mm),strap,tab,neck:tab.length?Math.max(...tab.map(q=>q[1])):0,thick,com:[(sx/a-PX)*k,(sy/a-PY)*k],m,w,h,PX,PY,eng:engrave(p,k,px,py,(i%3?S.loose:S.tight)/2,i?S.short:S.short*.5),hole:i%3?S.loose:S.tight}}
+/* 拿掉這一段後，零件會不會斷開 */
+function cuts(m,w,h,L,id,min){const t=m.slice();for(let j=0;j<t.length;j++)if(L[j]===id)t[j]=0;return comps(t,w,h).list.filter(c=>c.a>min).length>1}
 function disc(m,w,h,cx,cy,r){for(let y=Math.max(0,Math.floor(cy-r));y<=Math.min(h-1,cy+r);y++)for(let x=Math.max(0,Math.floor(cx-r));x<=Math.min(w-1,cx+r);x++)if((x-cx)**2+(y-cy)**2<=r*r)m[y*w+x]=1}
 /* 這張圖一般線條的半寬（中位數） */
 function lineHalf(E,D,w,h){const v=[];for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(E[i]&&Math.hypot(D[i+1]-D[i-1],D[i+w]-D[i-w])<1)v.push(D[i])}if(!v.length)return 0;v.sort((a,b)=>a-b);return v[v.length>>1]}
@@ -350,7 +364,7 @@ function engrave(p,k,px,py,hr,short){const{w,h}=p,E=p.E.slice(),D=dist(E,w,h),R=
  if(short>0){const C=comps8(E,w,h),no=new Set(C.list.filter(c=>Math.hypot(c.x1-c.x0,c.y1-c.y0)*k<short).map(c=>c.id));for(let i=0;i<E.length;i++)if(no.has(C.L[i]))E[i]=0}
  for(const s of strokes(E,w,h,Math.max(4,.9/k,short*.5/k)))out.push(dp(smooth(s,3,false),.05/k));
  const res=[];for(const P of out){let c=[];for(const[x,y]of P){const X=(x-px)*k,Y=(y-py)*k;if(Math.hypot(X,Y)<hr+.2){if(c.length>1)res.push(c);c=[]}else c.push([X,Y])}if(c.length>1)res.push(c)}return res}
-function rebuild(){const k=T.k=scaleK();T.out=[0,1,2].map(i=>build(i,k));T.out.push({...T.out[0],eng:[]});
+function rebuild(){const k=T.k=scaleK();T.out=[0,1,2].map(i=>build(i,k));T.out.push(T.back?build(3,k):{...T.out[0],eng:[]});
  for(const o of T.out){o.path=path2(o.cut,true);for(const v of o.voids)o.path.addPath(path2(v,true));o.epath=new Path2D();for(const e of o.eng)o.epath.addPath(path2(e));o.rest=Math.atan2(o.com[0],o.com[1])}
  report();sheet();draw()}
 function path2(P,c){const q=new Path2D();P.forEach((a,i)=>i?q.lineTo(a[0],a[1]):q.moveTo(a[0],a[1]));if(c)q.closePath();return q}
@@ -368,8 +382,9 @@ function report(){const L=[],o=T.out,f=o[0],deg=r=>Math.round(Math.abs(r)*57.3);
  add(show?'掛耳會從臉旁邊露出來一點。':'掛耳藏在臉後面。',show);
  if(nk<=S.tab*2.5&&[1,2].some(i=>o[i].tab.length*3*T.k*T.k>3))add('竹籤孔旁邊太薄，已經加厚。',false);
  T.cover=headCover();if(T.cover<S.cover/100)add('頭沒有蓋住肩膀，看起來有脖子。請按「把頭壓低」。',true);else add('頭有蓋住肩膀。',false);
- const n=o[0].thick+o[1].thick+o[2].thick;add(S.minW===0?'沒有檢查太細的地方。':n?`有 ${n} 個太細的地方，已經加粗。`:'沒有太細的地方。',S.minW===0);
- const sp=o[1].strap+o[2].strap;if(sp)add('有連接的地方太窄，已經加粗。',false);const vn=o[1].voids.length+o[2].voids.length;if(vn)add(`有 ${vn} 個鏤空的洞。`,false);
+ if(T.back)add('長髮或翅膀放在後片，手不會被蓋住。',false);
+ const n=o[0].thick+o[1].thick+o[2].thick+(T.back?o[3].thick:0);add(S.minW===0?'沒有檢查太細的地方。':n?`有 ${n} 個太細的地方，已經加粗。`:'沒有太細的地方。',S.minW===0);
+ const sp=o[1].strap+o[2].strap+(T.back?o[3].strap:0);if(sp)add('有連接的地方太窄，已經加粗。',false);const vn=o[1].voids.length+o[2].voids.length;if(vn)add(`有 ${vn} 個鏤空的洞。`,false);
  add(`放手後，手會歪 ${deg(o[1].rest)} 度。`,deg(o[1].rest)>10);add(`放手後，身體會歪 ${deg(o[2].rest)} 度。`,deg(o[2].rest)>10);
  add(`竹籤剪 ${(S.thick*4+.5).toFixed(1)} mm 長。`,false);
  T.checks=L;$('checks').replaceChildren(...L.map(([t,w])=>{const e=document.createElement('li');e.textContent=t;if(w)e.className='w';return e}))}
@@ -444,12 +459,25 @@ function start(){busy(()=>{const all=split(partImg.src,partImg.w,partImg.h);T={a
 function trust(r){if(!r)return false;const L=r.line,f=T.p[0];if(!T.dots)return(L[0]+L[1]+L[2])/3>=.6&&Math.min(...L)>=.45;if(Math.min(...L)<.65)return false;
  const q=[1,2].map(i=>[(r.off[i][0]+T.p[i].dot[0]*r.ratio[i])/r.ratio[0],(r.off[i][1]+T.p[i].dot[1]*r.ratio[i])/r.ratio[0]]);
  return q.every(([x,y])=>{x=Math.floor(x);y=Math.floor(y);return x>=0&&y>=0&&x<f.w&&y<f.h&&f.m[y*f.w+x]})&&Math.hypot(q[0][0]-q[1][0],q[0][1]-q[1][1])<f.w*.2}
+/* 第 4 片：把頭的輪廓對準第 1 片。回傳縮放與位移（以第 1 片座標表示） */
+function alignBack(f,b){const s=110/f.w,shr=(p,q)=>{const w=Math.ceil(p.w*q),h=Math.ceil(p.h*q),m=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const a=Math.min(p.w-1,((x+.5)/q)|0),c=Math.min(p.h-1,((y+.5)/q)|0);m[y*w+x]=p.m[c*p.w+a]}return{m,w,h}},edge=o=>{const e=new Uint8Array(o.w*o.h);for(let y=0;y<o.h;y++)for(let x=0;x<o.w;x++)if(o.m[y*o.w+x]&&(!x||!y||x===o.w-1||y===o.h-1||!o.m[y*o.w+x-1]||!o.m[y*o.w+x+1]||!o.m[(y-1)*o.w+x]||!o.m[(y+1)*o.w+x]))e[y*o.w+x]=1;return e};
+ const F=shr(f,s),fe=edge(F),fp=[],fi=[];for(let y=0;y<F.h;y++)for(let x=0;x<F.w;x++){if(fe[y*F.w+x]&&y<F.h*.75)fp.push([x,y,y<F.h*.45?2:1]);if(F.m[y*F.w+x]&&(x+y)%2===0)fi.push([x,y])}
+ const W=fp.reduce((a,q)=>a+q[2],0);let best={v:-1};
+ for(const z of[.88,.92,.96,1,1.04,1.08,1.12]){const B=shr(b,s*z),D=dist(edge(B),B.w,B.h,true),ev=(dx,dy)=>{let a=0;for(const[x,y,w]of fp){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<B.w&&Y<B.h)a+=w*Math.exp(-D[Y*B.w+X]/1.5)}let c=0;for(const[x,y]of fi){const X=x+dx,Y=y+dy;if(X>=0&&Y>=0&&X<B.w&&Y<B.h&&B.m[Y*B.w+X])c++}return a/W+c/fi.length-Math.abs(z-1)*.4};
+  for(let dy=-F.h>>2;dy<=Math.max(8,B.h-F.h*.5);dy+=2)for(let dx=-F.w>>2;dx<=Math.max(8,B.w-F.w*.6);dx+=2){const v=ev(dx,dy);if(v>best.v)best={v,z,dx,dy}}
+  if(best.z===z)for(const[i,j]of[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){const v=ev(best.dx+i,best.dy+j);if(v>best.v)best={v,z,dx:best.dx+i,dy:best.dy+j}}}
+ return{v:best.v,z:best.z,off:[-best.dx/s,-best.dy/s]}}
+/* 第 4 片比臉多出長髮、翅膀等才採用；否則沿用「複製臉」 */
+function useBack(b,ratio){T.back=false;T.p.length=3;T.off.length=3;if(!b||!S.backMin)return;const f=T.p[0];b=resizePart(b,ratio);const A=alignBack(f,b);if(A.v<1.1)return;b=resizePart(b,A.z);const o=A.off,k=scaleK(),g=2/k,far=dist(f.m,f.w,f.h,true),x=new Uint8Array(b.w*b.h);
+ const out=(a,c)=>{const X=Math.round(a+o[0]),Y=Math.round(c+o[1]);if(X>=0&&Y>=0&&X<f.w&&Y<f.h)return far[Y*f.w+X];const cx=Math.max(0,Math.min(f.w-1,X)),cy=Math.max(0,Math.min(f.h-1,Y));return Math.max(Math.hypot(X-cx,Y-cy),far[cy*f.w+cx])};
+ const E=b.E.slice();for(let y=0;y<b.h;y++)for(let c=0;c<b.w;c++){const i=y*b.w+c;if(!b.m[i])continue;const d=out(c,y);if(d>g)x[i]=1;if(d<1)E[i]=0}
+ if(!comps(x,b.w,b.h).list.some(c=>c.a*k*k>=S.backMin))return;T.p[3]={...b,E};T.off[3]=o;T.back=true}
 function assign(){const g=r=>T.all[T.role.indexOf(r)];T.p=[g(0),g(1),g(2)];const[f,a,b]=T.p;T.piv=findPivot(f);
  const fy=T.piv[1]+f.w*.08,ay=fy-3,ax=T.piv[0]-topX(a);T.off=[[0,0],[ax,ay],[T.piv[0]-topX(b),ay+a.h*.01]];T.reg=null;T.reject=false;
  T.dots=!!(f.dot&&a.dot&&b.dot);if(T.dots)T.off=[[0,0],[T.piv[0]-a.dot[0],T.piv[1]-a.dot[1]],[T.piv[0]-b.dot[0],T.piv[1]-b.dot[1]]];
  if(T.orig){const r=register(T.p,T.off,T.orig);T.reject=!trust(r);if(!T.reject){T.reg=r;T.p=T.p.map((p,i)=>resizePart(p,r.ratio[i]));T.piv=findPivot(T.p[0]);T.off=r.off.map(o=>o.slice())}}
 {const k=scaleK();T.p=T.p.map((p,i)=>hollowOn(i)?openVoids(p,k):p)}
- choosePivot();T.nudged=safePivot(true);
+ useBack(g(3),T.reg?T.reg.ratio[0]:1);choosePivot();T.nudged=safePivot(true);
  T.auto={off:T.off.map(o=>o.slice()),piv:T.piv.slice(),nudged:T.nudged};th=[0,0,0,0];vel=[0,0,0,0];$('bOver').hidden=!T.reg;
  const bad=T.reject&&!T.dots;say(bad?'四片圖和原圖差很多，請按「調整位置」移一移。':'完成！推推看，再下載。',bad)}
 /* 臉上的紅點會讓手或身體歪太多時，改用脖子紅點（兩片的平均位置） */
@@ -507,7 +535,7 @@ $('setDef').onclick=()=>fillSet(Object.fromEntries(Object.entries(DEF).map(([k,d
 $('setOk').onclick=()=>{const n={};for(const k in DEF){const d=DEF[k],v=$('s_'+k).value;if(d.t)n[k]=v;else{if(v===''||!(+v>=d.min&&+v<=d.max)){$('setErr').textContent=`「${d.n}」請填 ${d.min}～${d.max}。`;return}n[k]=+v}}
  S=n;try{localStorage.setItem('swingtoy2',JSON.stringify(S))}catch(e){}$('dSet').close();if(partImg)start()};
 $('bTest').onclick=()=>save(testSVG(),'試孔板.svg');
-$('prompt').value=PROMPT;$('ver').textContent=VERSION;
+$('prompt').value=PROMPT;$('ver').textContent=$('ver2').textContent=VERSION;
 $('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('prompt').value)}catch(e){$('prompt').select();document.execCommand('copy')}$('bCopy').textContent='已複製'};
 addEventListener('resize',draw);setMode('push');
 </script>
