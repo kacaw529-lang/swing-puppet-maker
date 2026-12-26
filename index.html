@@ -102,7 +102,7 @@ textarea{width:100%;height:150px;font:15px/1.5 inherit;padding:8px;border:1px so
 </dialog>
 <script>
 'use strict';
-const VERSION='v1.6.1';
+const VERSION='v1.6.2';
 const DEF={
  height:{v:80,n:'成品高度（mm）',min:40,max:400,step:1},
  tight:{v:2.9,n:'緊孔直徑：臉、頭後片（mm）',min:1,max:10,step:.05},
@@ -130,7 +130,9 @@ const DEF={
 };
 const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木頭玩具」，拆成 4 個雷射切割零件。之後會用「一根竹籤」穿過頭部，把 4 片前後疊起來，讓手和身體能各自擺動。成品只有 8 公分高，造型要簡單、圓潤、厚實。
 
-【排列】純白背景，由左到右排成一列，互不碰觸，間隔明顯。4 片使用同一個縮放比例，角色為正面站姿。
+【排列】純白背景，由左到右排成一列。4 片使用同一個縮放比例，角色為正面站姿。
+- 每一片之間都要有一條從上到下、完全空白的間隔，任何部分都不可以碰到、重疊或蓋住隔壁的零件。
+- 手上拿著長道具時，第 2 片會比較寬：請先把 4 片一起等比例縮小，並把其他片往旁邊移開，再畫道具。道具的兩端也要在間隔以內。
 
 【零件】
 1. 臉：含頭頂的頭髮、瀏海、帽子、耳朵、鬍子和五官。頭要大，高度約為全身的五分之二。
@@ -254,11 +256,15 @@ function toLum(src,sw,sh,max,minUp){const k=Math.min(max/Math.max(sw,sh),minUp?8
  const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,w,h);g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);
  const d=g.getImageData(0,0,w,h).data,l=new Uint8Array(w*h),red=new Uint8Array(w*h);for(let i=0;i<w*h;i++){const R=d[4*i],q=Math.max(d[4*i+1],d[4*i+2]);l[i]=.299*R+.587*d[4*i+1]+.114*d[4*i+2];red[i]=R>140&&R-q>70?1:0}return{l,w,h,c,red}}
 /* 找紅色定位點：剛好一個、圓形、大小合理才採用，並把紅點塗掉不雕刻 */
-function findDot(R,l,m,w,h){const C=comps(R,w,h).list.filter(c=>c.a>25),big=Math.min(w,h)*.3,ok=C.filter(c=>{const a=c.x1-c.x0+1,b=c.y1-c.y0+1;return a<big&&b<big&&a/b>.65&&a/b<1.55&&c.a/(a*b)>.62});if(ok.length!==1||C.reduce((s,c)=>s+c.a,0)>ok[0].a*1.5)return null;const c=ok[0],r=Math.max(c.x1-c.x0,c.y1-c.y0)/2+4;
+const isDot=(c,big)=>{const a=c.x1-c.x0+1,b=c.y1-c.y0+1;return a<big&&b<big&&a/b>.65&&a/b<1.55&&c.a/(a*b)>.62};
+function findDot(R,l,m,w,h){const C=comps(R,w,h).list.filter(c=>c.a>25),big=Math.min(w,h)*.3,ok=C.filter(c=>isDot(c,big));if(ok.length!==1||C.reduce((s,c)=>s+c.a,0)>ok[0].a*1.5)return null;const c=ok[0],r=Math.max(c.x1-c.x0,c.y1-c.y0)/2+4;
  for(let y=Math.max(0,Math.floor(c.cy-r));y<=Math.min(h-1,c.cy+r);y++)for(let x=Math.max(0,Math.floor(c.cx-r));x<=Math.min(w-1,c.cx+r);x++)if(Math.hypot(x-c.cx,y-c.cy)<=r&&m[y*w+x])l[y*w+x]=213;return[c.cx+.5,c.cy+.5]}
 function split(src,sw,sh){const{l,w,h,red}=toLum(src,sw,sh,1600,true),m=solid(l,w,h,S.white),C=comps(m,w,h);
  let P=C.list.filter(c=>c.a>w*h*.004).sort((a,b)=>b.a-a.a);if(!P.length)throw new Friendly('找不到零件。請換一張白色背景的圖。');
  P=P.filter(c=>c.a>P[0].a*.06);
+ /* 少於四片，而且同一片裡有兩個一樣大的紅點：兩片零件連在一起了 */
+ if(P.length<4){const D=comps(red,w,h).list.filter(c=>c.a>25&&isDot(c,Math.min(w,h)*.1)),n=new Map();for(const q of D){const id=C.L[Math.round(q.cy)*w+Math.round(q.cx)];n.set(id,[...(n.get(id)||[]),q.a])}
+  for(const v of n.values())if(v.length>1&&Math.max(...v)<Math.min(...v)*2)throw new Friendly('有兩片零件連在一起了，可能是道具碰到身體。請把四片圖分開，再放一次。')}
  if(P.length<3)throw new Friendly(`只找到 ${P.length} 片。零件可能碰在一起，請用分開的四片圖。`);
  if(P.length>4)throw new Friendly(`找到 ${P.length} 片，太多了。請換一張只有四片的圖。`);
  const V=P.slice().sort((a,b)=>a.y0+a.y1-b.y0-b.y1),two=V.length===4&&Math.max(V[0].y1,V[1].y1)<Math.min(V[2].y0,V[3].y0),row=p=>two&&V.indexOf(p)>1?1:0;
@@ -454,7 +460,7 @@ function setMode(m){mode=m;$('mPush').setAttribute('aria-pressed',m==='push');$(
 function say(t,bad){$('msg').textContent=t;$('msg').className=bad?'bad':''}
 function busy(fn){say('處理中，請等一下…');setTimeout(()=>{try{fn()}catch(e){console.error(e);say(e instanceof Friendly?e.message:'處理失敗，請換一張圖再試。（'+e.message+'）',1)}},40)}
 let origImg=null,partImg=null;
-function start(){busy(()=>{const all=split(partImg.src,partImg.w,partImg.h);T={all,role:all.map((_,i)=>i),orig:origImg};assign();for(const i of['sThumb','sCheck','sStage','sOut'])$(i).hidden=false;thumbs();rebuild();kick()})}
+function start(){busy(()=>{/* 換圖失敗時，不留下上一張的結果，避免下載錯檔案 */for(const i of['sThumb','sCheck','sStage','sOut'])$(i).hidden=true;const all=split(partImg.src,partImg.w,partImg.h);T={all,role:all.map((_,i)=>i),orig:origImg};assign();for(const i of['sThumb','sCheck','sStage','sOut'])$(i).hidden=false;thumbs();rebuild();kick()})}
 /* 原圖對位可不可信：線條要吻合；有紅點時，脖子的紅點還要落在臉裡面而且彼此靠近 */
 function trust(r){if(!r)return false;const L=r.line,f=T.p[0];if(!T.dots)return(L[0]+L[1]+L[2])/3>=.6&&Math.min(...L)>=.45;if(Math.min(...L)<.65)return false;
  const q=[1,2].map(i=>[(r.off[i][0]+T.p[i].dot[0]*r.ratio[i])/r.ratio[0],(r.off[i][1]+T.p[i].dot[1]*r.ratio[i])/r.ratio[0]]);
