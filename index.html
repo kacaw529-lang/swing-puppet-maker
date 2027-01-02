@@ -102,7 +102,7 @@ textarea{width:100%;height:150px;font:15px/1.5 inherit;padding:8px;border:1px so
 </dialog>
 <script>
 'use strict';
-const VERSION='v1.6.2';
+const VERSION='v1.7.0';
 const DEF={
  height:{v:80,n:'成品高度（mm）',min:40,max:400,step:1},
  tight:{v:2.9,n:'緊孔直徑：臉、頭後片（mm）',min:1,max:10,step:.05},
@@ -117,6 +117,8 @@ const DEF={
  hatch:{v:.4,n:'塗黑處的線距（mm，0＝只描邊）',min:0,max:2,step:.1},
  edge:{v:3,n:'竹籤孔離臉的邊緣至少幾 mm（太靠邊會自動移進來）',min:1,max:15,step:.5},
  low:{v:30,n:'「把頭壓低」要蓋住肩膀多少（佔臉高的 %）',min:5,max:80,step:1},
+ mouth:{v:1,n:'竹籤孔放在嘴巴上方嗎（1＝要，0＝照紅點）',min:0,max:1,step:1},
+ coverMax:{v:22,n:'頭最多蓋住肩膀多少（佔臉高的 %，太多會自動把身體往下移，100＝不移）',min:0,max:100,step:1},
  cover:{v:15,n:'頭至少蓋住肩膀多少（佔臉高的 %，0＝不提醒）',min:0,max:80,step:1},
  tilt:{v:10,n:'歪超過幾度就自動換竹籤孔（90＝不換）',min:0,max:90,step:1},
  sheetW:{v:300,n:'板材寬（mm）',min:60,max:2000,step:1},
@@ -155,7 +157,7 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 
 【沒有脖子，最重要】
 頭要壓低，直接蓋住肩膀和胸口上緣，完全看不到脖子：
-- 組合後，肩膀的高度大約和鼻子一樣高，手像從下巴兩側伸出來。
+- 組合後，肩膀的頂端大約在嘴巴的高度，頭只蓋住肩膀最上緣；手像從下巴兩側伸出來。不要讓身體縮進頭裡太多。
 - 第 2、3 片的頂端都是寬而圓的弧形，不要畫任何細長、往上突出的脖子、把手或棍子。
 - 第 2、3 片藏在臉後面的部分，不可以比臉寬，也不可以高過頭頂。
 
@@ -163,7 +165,7 @@ const PROMPT=`請把圖中的角色改畫成「大頭、沒有脖子的簡約木
 第 1、2、3 片各畫一個純紅色（#FF0000）實心小圓點，三個一樣大，沒有外框，代表竹籤穿過的同一個位置：
 - 第 2 片：畫在拱門頂端厚實處的正中央。
 - 第 3 片：畫在身體上緣往下一點的正中央。
-- 第 1 片：畫在鼻子上（鼻尖正中央），不可以碰到嘴巴或眼睛。
+- 第 1 片：畫在嘴巴正上方、鼻子下方的正中央，靠近嘴巴，但不可以碰到嘴巴。
 - 三個紅點重疊時，頭要剛好蓋住肩膀，左右對齊。
 - 每個紅點四周都要留有寬度，不可以靠近邊緣。
 除了這三個紅點，其他地方都不要用紅色。
@@ -483,9 +485,23 @@ function assign(){const g=r=>T.all[T.role.indexOf(r)];T.p=[g(0),g(1),g(2)];const
  T.dots=!!(f.dot&&a.dot&&b.dot);if(T.dots)T.off=[[0,0],[T.piv[0]-a.dot[0],T.piv[1]-a.dot[1]],[T.piv[0]-b.dot[0],T.piv[1]-b.dot[1]]];
  if(T.orig){const r=register(T.p,T.off,T.orig);T.reject=!trust(r);if(!T.reject){T.reg=r;T.p=T.p.map((p,i)=>resizePart(p,r.ratio[i]));T.piv=findPivot(T.p[0]);T.off=r.off.map(o=>o.slice())}}
 {const k=scaleK();T.p=T.p.map((p,i)=>hollowOn(i)?openVoids(p,k):p)}
- useBack(g(3),T.reg?T.reg.ratio[0]:1);choosePivot();T.nudged=safePivot(true);
+ useBack(g(3),T.reg?T.reg.ratio[0]:1);choosePivot();raiseHead();T.nudged=safePivot(true);
  T.auto={off:T.off.map(o=>o.slice()),piv:T.piv.slice(),nudged:T.nudged};th=[0,0,0,0];vel=[0,0,0,0];$('bOver').hidden=!T.reg;
  const bad=T.reject&&!T.dots;say(bad?'四片圖和原圖差很多，請按「調整位置」移一移。':'完成！推推看，再下載。',bad)}
+/* 找嘴巴：臉的下半部、左右置中、夠寬的線條。回傳中間那一段的最上緣 */
+function mouthTop(f,px){const X=Math.round(px);if(X<0||X>=f.w)return null;let top=-1,chin=0;for(let y=0;y<f.h;y++)if(f.m[y*f.w+X]){if(top<0)top=y;chin=y}const H=chin-top,C=comps8(f.E,f.w,f.h);let b=null;
+ for(const c of C.list){const w=c.x1-c.x0+1;if(w<f.w*.06||w>f.w*.4||c.y1-c.y0>H*.25||c.y0<chin-H*.45||Math.abs((c.x0+c.x1)/2-px)>f.w*.1)continue;if(!b||w>b.x1-b.x0+1)b=c}
+ if(!b)return null;for(let y=b.y0;y<=b.y1;y++)for(let x=Math.round(px-f.w*.05);x<=px+f.w*.05;x++)if(C.L[y*f.w+x]===b.id)return y;return b.y0}
+/* 竹籤孔移到嘴巴上方；身體縮進頭裡太多時，手和身體一起往下移。原本就不縮的，身體不動 */
+function raiseHead(){if(!T.dots||T.reg||T.moved)return;const f=T.p[0],k=scaleK(),X=T.piv[0],b=T.p[2],W=[];for(let y=0;y<b.h;y++){let a=-1,c=-1;for(let x=0;x<b.w;x++)if(b.m[y*b.w+x]){if(a<0)a=x;c=x}W.push(a<0?0:c-a+1)}
+ const need=Math.max(...W.slice(0,Math.round(b.h*.6)))*.6,sh=W.findIndex(v=>v>=need);let chin=0;for(let y=0;y<f.h;y++)if(f.m[y*f.w+Math.floor(X)])chin=y;
+ const extra=()=>Math.max(0,chin-(T.off[2][1]+sh)-S.coverMax/100*(f.h-6)),down=d=>{for(const i of[1,2])T.off[i]=[T.off[i][0],T.off[i][1]+d]};
+ if(S.mouth>=.5){const m=mouthTop(f,X);if(m!==null){let d=m-(S.tight/2+.7)/k-T.piv[1];const inside=(i,y)=>{const p=T.p[i],x=Math.floor(X-T.off[i][0]),q=Math.floor(y);return x>=0&&q>=0&&x<p.w&&q<p.h?p.D[q*p.w+x]*k:0};
+   for(;d>0;d-=1){const y=T.piv[1]+d,e=Math.min(d,extra());if(f.D[Math.floor(y)*f.w+Math.floor(X)]*k-S.tight/2<S.edge)continue;if([1,2].every(i=>inside(i,y-T.off[i][1]-e)>=Math.min(3,inside(i,T.piv[1]-T.off[i][1]))))  {T.piv=[X,y];down(e);break}}}}
+ let d=extra();if(d<=0)return;
+ /* 孔在手片和身體片上不能太靠近上緣 */
+ for(const i of[1,2]){const p=T.p[i],x=Math.floor(X-T.off[i][0]);let t=-1;for(let y=0;y<p.h&&t<0;y++)if(x>=0&&x<p.w&&p.m[y*p.w+x])t=y;if(t>=0)d=Math.min(d,T.piv[1]-(T.off[i][1]+t)-1/k)}
+ if(d>0)down(d)}
 /* 臉上的紅點會讓手或身體歪太多時，改用脖子紅點（兩片的平均位置） */
 function choosePivot(){T.moved=false;if(!T.dots)return;const f=T.p[0],o=T.piv.slice(),d=i=>[T.off[i][0]+T.p[i].dot[0],T.off[i][1]+T.p[i].dot[1]],a=d(1),b=d(2),n=[(a[0]+b[0])/2,(a[1]+b[1])/2],k=scaleK();
  const tilt=p=>{T.piv=p;return Math.max(...[1,2].map(i=>{const c=build(i,k).com;return Math.abs(Math.atan2(c[0],c[1]))*57.3}))};
